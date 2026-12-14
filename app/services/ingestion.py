@@ -20,7 +20,10 @@ ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".xls", ".txt", ".csv", ".json"}
 
 @lru_cache(maxsize=1)
 def get_embedding_model() -> TextEmbedding:
-    return TextEmbedding(model_name=settings.EMBEDDING_MODEL)
+    return TextEmbedding(
+        model_name=settings.EMBEDDING_MODEL,
+        cache_dir=settings.FASTEMBED_CACHE_DIR or None,
+    )
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

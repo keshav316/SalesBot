@@ -42,4 +42,4 @@ instance/
 
 # Temporary files
 *.tmp
-*.temp
+*.temp.fastembed_cache/
