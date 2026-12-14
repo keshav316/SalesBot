@@ -1,11 +1,11 @@
 import asyncio
-from functools import lru_cache
+import math
 from pathlib import Path
+import time
 import uuid
 
 import docx
-from fastembed import TextEmbedding
-import pandas as pd
+import httpx
 from pypdf import PdfReader
 from sqlalchemy import delete, func, select
 
@@ -15,22 +15,56 @@ from app.models import Bot, Document, DocumentChunk
 
 
 settings = get_settings()
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".xls", ".txt", ".csv", ".json"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".txt", ".csv", ".json"}
 
 
-@lru_cache(maxsize=1)
-def get_embedding_model() -> TextEmbedding:
-    return TextEmbedding(
-        model_name=settings.EMBEDDING_MODEL,
-        cache_dir=settings.FASTEMBED_CACHE_DIR or None,
+HF_BATCH_SIZE = 32
+
+
+def _hf_url() -> str:
+    return (
+        "https://router.huggingface.co/hf-inference/models/"
+        f"{settings.EMBEDDING_MODEL}/pipeline/feature-extraction"
     )
 
 
+def _normalize(vec: list[float]) -> list[float]:
+    norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+    return [x / norm for x in vec]
+
+
+def _hf_embed_batch(client: httpx.Client, batch: list[str]) -> list[list[float]]:
+    payload = {"inputs": batch, "options": {"wait_for_model": True}}
+    last_err = "unknown error"
+    for attempt in range(4):
+        resp = client.post(_hf_url(), json=payload)
+        if resp.status_code == 200:
+            data = resp.json()
+            if data and not isinstance(data[0][0], list):  # one vector per input
+                return [_normalize(v) for v in data]
+            raise RuntimeError("Unexpected embedding response shape from HuggingFace.")
+        last_err = f"{resp.status_code}: {resp.text[:200]}"
+        if resp.status_code in (429, 503, 502, 504):
+            time.sleep(2 * (attempt + 1))
+            continue
+        break
+    raise RuntimeError(f"HuggingFace embedding request failed ({last_err})")
+
+
 def embed_texts(texts: list[str]) -> list[list[float]]:
+    """Embed texts remotely via the HuggingFace Inference API; no model is loaded locally."""
     if not texts:
         return []
-    model = get_embedding_model()
-    return [vec.tolist() for vec in model.embed(texts)]
+    token = settings.hf_token
+    if not token:
+        raise RuntimeError("HUGGING_FACE token is not set.")
+    out: list[list[float]] = []
+    with httpx.Client(
+        headers={"Authorization": f"Bearer {token}"}, timeout=60.0
+    ) as client:
+        for i in range(0, len(texts), HF_BATCH_SIZE):
+            out.extend(_hf_embed_batch(client, texts[i : i + HF_BATCH_SIZE]))
+    return out
 
 
 def extract_text_from_file(file_path: Path) -> list[dict]:
@@ -57,27 +91,34 @@ def extract_text_from_file(file_path: Path) -> list[dict]:
         joined = "\n".join(parts).strip()
         if joined:
             sections.append({"text": joined, "metadata": {"source": file_path.name}})
-    elif ext in {".xlsx", ".xls"}:
-        xls = pd.ExcelFile(file_path)
-        for sheet_name in xls.sheet_names:
-            df = pd.read_excel(file_path, sheet_name=sheet_name)
-            rows_text = []
-            for idx, row in df.iterrows():
-                row_str = ", ".join(
-                    f"{col}: {val}" for col, val in row.items() if pd.notna(val)
-                )
-                if row_str.strip():
-                    rows_text.append(f"Row {idx + 1}: {row_str}")
-            sheet_text = f"File: {file_path.name}, Sheet: {sheet_name}\n" + "\n".join(
-                rows_text
-            )
-            if sheet_text.strip():
-                sections.append(
-                    {
-                        "text": sheet_text,
-                        "metadata": {"source": file_path.name, "sheet": sheet_name},
-                    }
-                )
+    elif ext == ".xlsx":
+        import openpyxl
+
+        wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+        try:
+            for ws in wb.worksheets:
+                rows = ws.iter_rows(values_only=True)
+                header = next(rows, None)
+                if header is None:
+                    continue
+                cols = [str(h) if h is not None else f"Column{i + 1}" for i, h in enumerate(header)]
+                rows_text = []
+                for idx, row in enumerate(rows):
+                    row_str = ", ".join(
+                        f"{c}: {v}" for c, v in zip(cols, row) if v is not None and str(v) != ""
+                    )
+                    if row_str.strip():
+                        rows_text.append(f"Row {idx + 1}: {row_str}")
+                sheet_text = f"File: {file_path.name}, Sheet: {ws.title}\n" + "\n".join(rows_text)
+                if rows_text:
+                    sections.append(
+                        {
+                            "text": sheet_text,
+                            "metadata": {"source": file_path.name, "sheet": ws.title},
+                        }
+                    )
+        finally:
+            wb.close()
     elif ext in {".txt", ".csv", ".json"}:
         text = file_path.read_text(encoding="utf-8", errors="ignore").strip()
         if text:

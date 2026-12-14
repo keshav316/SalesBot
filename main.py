@@ -1,4 +1,3 @@
-import asyncio
 from contextlib import asynccontextmanager
 import logging
 
@@ -11,7 +10,6 @@ from slowapi.errors import RateLimitExceeded
 from app.config import BASE_DIR, get_settings
 from app.database import init_db
 from app.routers import auth_api, bots_api, pages, public_api
-from app.services.ingestion import get_embedding_model
 
 
 logger = logging.getLogger("salesforge")
@@ -25,8 +23,6 @@ async def lifespan(app: FastAPI):
         logger.info("Neon PostgreSQL + pgvector initialized successfully.")
     except Exception as exc:
         logger.warning("Neon DB initialization deferred/failed at startup: %s", exc)
-    # Warm up SentenceTransformer in background so first chat query has zero cold-start lag
-    asyncio.create_task(asyncio.to_thread(get_embedding_model))
     yield
 
 

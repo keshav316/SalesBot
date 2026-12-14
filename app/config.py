@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     # Optional overrides
     HUGGINGFACEHUB_API_TOKEN: str | None = None
+    HF_TOKEN: str | None = None
+    HUGGING_FACE: str | None = None
     SECRET_KEY: str = secrets.token_hex(32)
     TOKEN_HASH_PEPPER: str = "salesforge-default-pepper-change-in-prod"
     JWT_ALGORITHM: str = "HS256"
@@ -39,10 +41,13 @@ class Settings(BaseSettings):
 
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIM: int = 384
-    FASTEMBED_CACHE_DIR: str | None = None  # set on Render so the model is baked in at build time
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     GROQ_FALLBACK_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-120b")
     MAX_UPLOAD_MB: int = 20
+
+    @property
+    def hf_token(self) -> str | None:
+        return self.HUGGING_FACE or self.HUGGINGFACEHUB_API_TOKEN or self.HF_TOKEN
 
     @property
     def normalized_website_url(self) -> str:

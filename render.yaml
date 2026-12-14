@@ -2,17 +2,13 @@ services:
   - type: web
     name: salesforge-ai
     runtime: python
-    plan: standard            # 2 GB RAM; starter (512 MB) is borderline for fastembed + pandas
-    buildCommand: >-
-      pip install -r requirements.txt &&
-      FASTEMBED_CACHE_DIR=$PWD/.fastembed_cache python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='.fastembed_cache')"
+    plan: starter             # 512 MB; app now needs ~150-250 MB (embeddings are remote)
+    buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
-      - key: FASTEMBED_CACHE_DIR
-        value: /opt/render/project/src/.fastembed_cache
       - key: SECRET_KEY
         generateValue: true
       - key: TOKEN_HASH_PEPPER
@@ -23,5 +19,7 @@ services:
         sync: false
       - key: WEBSITE_URL
         sync: false           # set to your https://<name>.onrender.com URL
+      - key: HUGGING_FACE
+        sync: false
       - key: RESEND_API_KEY
         sync: false
