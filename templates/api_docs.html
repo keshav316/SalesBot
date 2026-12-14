@@ -36,18 +36,22 @@
     <div class="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-3">
       <p class="text-[11px] font-mono uppercase tracking-widest text-zinc-500">Contents</p>
       <nav class="flex flex-col gap-2 text-sm text-zinc-400">
-        <a href="#auth" class="hover:text-white transition">1. Authentication</a>
-        <a href="#json-endpoint" class="hover:text-white transition">2. JSON Chat Endpoint</a>
-        <a href="#code-examples" class="hover:text-white transition">3. Code Examples</a>
-        <a href="#stream-endpoint" class="hover:text-white transition">4. Streaming Endpoint</a>
-        <a href="#errors" class="hover:text-white transition">5. Errors &amp; Security</a>
+        <a href="#quickstart" class="hover:text-white transition">1. Quickstart</a>
+        <a href="#api-keys" class="hover:text-white transition">2. API Keys</a>
+        <a href="#auth" class="hover:text-white transition">3. Authentication</a>
+        <a href="#json-endpoint" class="hover:text-white transition">4. Chat Endpoint</a>
+        <a href="#code-examples" class="hover:text-white transition">5. Code Examples</a>
+        <a href="#stream-endpoint" class="hover:text-white transition">6. Streaming Endpoint</a>
+        <a href="#errors" class="hover:text-white transition">7. Errors</a>
+        <a href="#rate-limits" class="hover:text-white transition">8. Rate Limits</a>
+        <a href="#security" class="hover:text-white transition">9. Security Best Practices</a>
       </nav>
     </div>
 
     <div class="rounded-2xl border border-orange-300 bg-orange-500 p-4 text-xs text-white space-y-1.5">
       <p class="font-bold uppercase tracking-wider">Security Warning</p>
       <p class="leading-relaxed">
-        Keep your <code class="bg-black/25 px-1 rounded">sb_live_...</code> token on your backend or serverless API route in production so visitors cannot inspect it in browser DevTools.
+        Treat your <code class="bg-black/25 px-1 rounded">sb_live_...</code> API key like a password. Use it only on your server, never in browser or mobile app code.
       </p>
     </div>
   </aside>
@@ -73,53 +77,210 @@
       </div>
     </section>
 
-    <!-- 1. Authentication -->
-    <section id="auth" class="space-y-4 pt-6 border-t border-zinc-900">
-      <h2 class="text-xl font-bold text-white">1. Authentication</h2>
+    <!-- 1. Quickstart -->
+    <section id="quickstart" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">1. Quickstart</h2>
       <p class="text-sm text-zinc-400">
-        Pass your API token in the <code class="text-zinc-200">Authorization</code> header as a Bearer token on every request:
+        Ask your bot a question from the terminal in three steps. The script needs only Python, with no extra packages.
       </p>
-      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto"><code>Authorization: Bearer sb_live_YOUR_GENERATED_TOKEN
-Content-Type: application/json</code></pre>
+
+      <p class="text-sm text-zinc-300">
+        <span class="font-bold text-white">Step 1.</span> Generate a token in your Dashboard, then create a file named <code class="text-zinc-200">.env</code> containing:
+      </p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto"><code>api-key=sb_live_YOUR_GENERATED_TOKEN</code></pre>
+
+      <p class="text-sm text-zinc-300">
+        <span class="font-bold text-white">Step 2.</span> Save this script as <code class="text-zinc-200">ask.py</code> in the same folder as the <code class="text-zinc-200">.env</code> file:
+      </p>
+      <div class="relative rounded-2xl border border-zinc-800 bg-zinc-950 p-5">
+        <button onclick="copyText(document.getElementById('code-quickstart').textContent, 'ask.py copied!')" class="absolute top-4 right-4 px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition">
+          Copy Code
+        </button>
+        <pre class="text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code id="code-quickstart">"""Ask the SalesBot API a question.
+
+Usage:
+    python ask.py "What services do you offer?"
+    python ask.py                 (interactive chat, empty line to quit)
+"""
+import json
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+API_URL = "{{ website_url }}/api/v1/chat"
+ENV_FILE = Path(__file__).with_name(".env")
+
+
+def load_api_key():
+    for line in ENV_FILE.read_text(encoding="utf-8-sig").splitlines():
+        name, sep, value = line.partition("=")
+        if sep and name.strip() == "api-key":
+            return value.strip().strip("\"'")
+    sys.exit(f"No 'api-key' entry found in {ENV_FILE}")
+
+
+def ask(question, api_key, session_id):
+    request = urllib.request.Request(
+        API_URL,
+        data=json.dumps({"question": question, "session_id": session_id}).encode(),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        # Long timeout: a sleeping Render service takes a while to wake up.
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"HTTP {error.code}: {error.read().decode(errors='replace')}")
+    except (urllib.error.URLError, TimeoutError) as error:
+        sys.exit(f"Could not reach the API: {error}")
+
+
+def show(result):
+    print(result["answer"])
+    sources = result.get("sources") or []
+    if sources:
+        print("\nSources:")
+        for source in sources:
+            print(f"  - {source.get('source')} (page {source.get('page')})")
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    api_key = load_api_key()
+    session_id = f"cli-{uuid.uuid4().hex[:8]}"
+
+    if len(sys.argv) > 1:
+        show(ask(" ".join(sys.argv[1:]), api_key, session_id))
+        return
+
+    while True:
+        try:
+            question = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not question:
+            break
+        show(ask(question, api_key, session_id))
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+      </div>
+
+      <p class="text-sm text-zinc-300">
+        <span class="font-bold text-white">Step 3.</span> Run it with a single question, or with no arguments to chat (an empty line quits):
+      </p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto"><code>python ask.py "What services do you offer?"
+python ask.py</code></pre>
     </section>
 
-    <!-- 2. JSON Chat Endpoint -->
-    <section id="json-endpoint" class="space-y-5 pt-6 border-t border-zinc-900">
+    <!-- 2. API Keys -->
+    <section id="api-keys" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">2. API Keys</h2>
+      <p class="text-sm text-zinc-400 leading-relaxed">An API key identifies your application and connects each request to one bot. The Dashboard calls these <strong class="text-white">API Tokens</strong>.</p>
+      <h3 class="text-sm font-bold text-white pt-2">Create a key</h3>
+      <ol class="list-decimal pl-5 space-y-1.5 text-sm text-zinc-400 leading-relaxed">
+        <li>Sign in and open the Dashboard.</li>
+        <li>Select the bot the key is for, upload its documents and click <strong class="text-white">Run</strong>.</li>
+        <li>Under <strong class="text-white">API Tokens</strong>, enter a name (2 to 120 characters) and click <strong class="text-white">Generate Token</strong>.</li>
+        <li>Copy the key immediately and store it in a secret manager or environment variable.</li>
+      </ol>
+      <h3 class="text-sm font-bold text-white pt-2">Key properties</h3>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-950 overflow-x-auto">
+        <table class="w-full text-left text-xs text-zinc-300">
+          <thead class="text-zinc-500 border-b border-zinc-800"><tr><th class="px-4 py-2 font-semibold">Property</th><th class="px-4 py-2 font-semibold">Behavior</th></tr></thead>
+          <tbody class="divide-y divide-zinc-900">
+          <tr><td class="px-4 py-2 align-top">Format</td><td class="px-4 py-2 align-top"><code class="text-zinc-200">sb_live_</code> followed by a random string</td></tr>
+          <tr><td class="px-4 py-2 align-top">Visibility</td><td class="px-4 py-2 align-top">Shown once, when created. Only a hash is stored, so a lost key cannot be recovered.</td></tr>
+          <tr><td class="px-4 py-2 align-top">Scope</td><td class="px-4 py-2 align-top">One bot. Use a separate key for each application and environment.</td></tr>
+          <tr><td class="px-4 py-2 align-top">Identification</td><td class="px-4 py-2 align-top">The Dashboard lists each key by name and its first 16 characters.</td></tr>
+          <tr><td class="px-4 py-2 align-top">Expiry</td><td class="px-4 py-2 align-top">Keys do not expire. They work until you revoke them.</td></tr>
+          <tr><td class="px-4 py-2 align-top">Revocation</td><td class="px-4 py-2 align-top">Immediate and permanent.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 class="text-sm font-bold text-white pt-2">Rotate a key without downtime</h3>
+      <ol class="list-decimal pl-5 space-y-1.5 text-sm text-zinc-400 leading-relaxed">
+        <li>Generate a new key for the same bot.</li>
+        <li>Update your application's secret and redeploy it.</li>
+        <li>Confirm that requests succeed with the new key.</li>
+        <li>Revoke the old key in the Dashboard.</li>
+      </ol>
+      <p class="text-sm text-zinc-400 leading-relaxed">If a key is exposed, revoke it first, then create its replacement.</p>
+    </section>
+
+    <!-- 3. Authentication -->
+    <section id="auth" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">3. Authentication</h2>
+      <p class="text-sm text-zinc-400 leading-relaxed">Send the key as a Bearer token in the <code class="text-zinc-200">Authorization</code> header of every request, over HTTPS. Keys are not accepted in the URL or request body.</p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>Authorization: Bearer sb_live_YOUR_API_KEY
+Content-Type: application/json</code></pre>
+      <p class="text-sm text-zinc-400 leading-relaxed">Keep the key in an environment variable. The examples below read <code class="text-zinc-200">SALESBOT_API_KEY</code>:</p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code># macOS / Linux
+export SALESBOT_API_KEY="sb_live_YOUR_API_KEY"
+
+# Windows PowerShell
+$env:SALESBOT_API_KEY = "sb_live_YOUR_API_KEY"</code></pre>
+    </section>
+
+    <!-- 4. Chat Endpoint -->
+    <section id="json-endpoint" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">4. Chat Endpoint</h2>
       <div class="flex flex-wrap items-center gap-3">
         <span class="px-2.5 py-1 rounded-lg bg-white text-black font-mono text-xs font-bold">POST</span>
         <code class="text-base font-mono text-white">/api/v1/chat</code>
-        <span class="text-xs text-zinc-500">Recommended for standard JSON integrations</span>
+        <span class="text-xs text-zinc-500">Returns one JSON response</span>
       </div>
-
-      <div class="grid md:grid-cols-2 gap-4">
-        <div class="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-2">
-          <p class="text-xs font-mono uppercase tracking-wider text-zinc-400">JSON Request Body</p>
-          <pre class="text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>{
+      <h3 class="text-sm font-bold text-white pt-2">Request body</h3>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-950 overflow-x-auto">
+        <table class="w-full text-left text-xs text-zinc-300">
+          <thead class="text-zinc-500 border-b border-zinc-800"><tr><th class="px-4 py-2 font-semibold">Field</th><th class="px-4 py-2 font-semibold">Type</th><th class="px-4 py-2 font-semibold">Required</th><th class="px-4 py-2 font-semibold">Description</th></tr></thead>
+          <tbody class="divide-y divide-zinc-900">
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">question</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">Yes</td><td class="px-4 py-2 align-top">The user's question, 1 to 4000 characters.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">message</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">No</td><td class="px-4 py-2 align-top">Alias for <code class="text-zinc-200">question</code>. Send one of the two.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">session_id</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">Recommended</td><td class="px-4 py-2 align-top">Conversation ID, 1 to 120 characters. Defaults to <code class="text-zinc-200">web-visitor</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="text-sm text-zinc-400 leading-relaxed">The bot uses the last 6 messages of a <code class="text-zinc-200">session_id</code> as context. Send a unique, hard-to-guess ID for each visitor. If you omit it, all callers of that bot share one history.</p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>{
   "question": "What services do you offer?",
-  "session_id": "visitor-123"
+  "session_id": "visitor-7f3a9c"
 }</code></pre>
-          <p class="text-[11px] text-zinc-500 pt-1">Note: <code>message</code> is also accepted as an alias for <code>question</code>.</p>
-        </div>
-
-        <div class="rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-2">
-          <p class="text-xs font-mono uppercase tracking-wider text-zinc-400">JSON Response (200 OK)</p>
-          <pre class="text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>{
+      <h3 class="text-sm font-bold text-white pt-2">Response (200 OK)</h3>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>{
   "answer": "We offer Performance Marketing...",
-  "session_id": "visitor-123",
+  "session_id": "visitor-7f3a9c",
   "bot_id": "a171ea6e-...",
   "sources": [
-    { "source": "Company_Profile.pdf", "page": 1 }
+    { "source": "Company_Profile.pdf", "page": 1, "chunk_index": 0 }
   ],
   "model": "openai/gpt-oss-20b"
 }</code></pre>
-        </div>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-950 overflow-x-auto">
+        <table class="w-full text-left text-xs text-zinc-300">
+          <thead class="text-zinc-500 border-b border-zinc-800"><tr><th class="px-4 py-2 font-semibold">Field</th><th class="px-4 py-2 font-semibold">Type</th><th class="px-4 py-2 font-semibold">Description</th></tr></thead>
+          <tbody class="divide-y divide-zinc-900">
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">answer</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">The reply. It may contain Markdown.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">session_id</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">The conversation ID used.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">bot_id</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">The bot linked to your key.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">sources</code></td><td class="px-4 py-2 align-top">array</td><td class="px-4 py-2 align-top">Documents retrieved for the question. <code class="text-zinc-200">page</code> or <code class="text-zinc-200">sheet</code> appears only where it applies.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">model</code></td><td class="px-4 py-2 align-top">string</td><td class="px-4 py-2 align-top">The language model used.</td></tr>
+          </tbody>
+        </table>
       </div>
+      <p class="text-sm text-zinc-400 leading-relaxed">If the bot has no indexed documents, you still get <code class="text-zinc-200">200</code>, with an <code class="text-zinc-200">answer</code> asking you to upload them and an empty <code class="text-zinc-200">sources</code> array.</p>
     </section>
 
-    <!-- 3. Code Examples -->
+    <!-- 5. Code Examples -->
     <section id="code-examples" class="space-y-4 pt-6 border-t border-zinc-900">
       <div class="flex items-center justify-between flex-wrap gap-3">
-        <h2 class="text-xl font-bold text-white">3. Copy-Paste Code Examples</h2>
+        <h2 class="text-xl font-bold text-white">5. Code Examples</h2>
         <div class="flex gap-2 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
           <button onclick="showLang('js')" id="tab-js" class="lang-tab px-3 py-1.5 rounded-lg bg-white text-black text-xs font-semibold">JavaScript</button>
           <button onclick="showLang('py')" id="tab-py" class="lang-tab px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white text-xs font-semibold">Python</button>
@@ -132,70 +293,109 @@ Content-Type: application/json</code></pre>
           Copy Code
         </button>
 
-        <pre id="code-js" class="code-block text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>const response = await fetch("{{ website_url }}/api/v1/chat", {
+        <pre id="code-js" class="code-block text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>// Server-side only (Node.js 18+)
+const response = await fetch("{{ website_url }}/api/v1/chat", {
   method: "POST",
   headers: {
+    "Authorization": `Bearer ${process.env.SALESBOT_API_KEY}`,
     "Content-Type": "application/json",
-    "Authorization": "Bearer sb_live_YOUR_API_KEY"
   },
   body: JSON.stringify({
-    question: "Compare your Pro and Enterprise plans",
-    session_id: "user-session-01"
-  })
+    question: "What services do you offer?",
+    session_id: "visitor-7f3a9c",
+  }),
+  signal: AbortSignal.timeout(120_000),
 });
 
+if (!response.ok) {
+  throw new Error(`SalesBot API ${response.status}: ${await response.text()}`);
+}
+
 const data = await response.json();
-console.log("Answer:", data.answer);
-console.log("Sources:", data.sources);</code></pre>
+console.log(data.answer);</code></pre>
 
-        <pre id="code-py" class="code-block hidden text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>import requests
+        <pre id="code-py" class="code-block hidden text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code># pip install requests
+import os
+import requests
 
-res = requests.post(
+response = requests.post(
     "{{ website_url }}/api/v1/chat",
-    headers={
-        "Authorization": "Bearer sb_live_YOUR_API_KEY",
-        "Content-Type": "application/json",
-    },
+    headers={"Authorization": f"Bearer {os.environ['SALESBOT_API_KEY']}"},
     json={
-        "question": "Compare your Pro and Enterprise plans",
-        "session_id": "user-session-01",
+        "question": "What services do you offer?",
+        "session_id": "visitor-7f3a9c",
     },
-    timeout=30,
+    timeout=120,
 )
-data = res.json()
-print(data["answer"])</code></pre>
+response.raise_for_status()
+print(response.json()["answer"])</code></pre>
 
-        <pre id="code-curl" class="code-block hidden text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>curl -X POST "{{ website_url }}/api/v1/chat" \
-  -H "Authorization: Bearer sb_live_YOUR_API_KEY" \
+        <pre id="code-curl" class="code-block hidden text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>curl --fail-with-body --max-time 120 "{{ website_url }}/api/v1/chat" \
+  -H "Authorization: Bearer $SALESBOT_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"question": "What services do you offer?", "session_id": "visitor-1"}'</code></pre>
+  -d '{"question": "What services do you offer?", "session_id": "visitor-7f3a9c"}'</code></pre>
       </div>
     </section>
 
-    <!-- 4. Streaming Endpoint -->
-    <section id="stream-endpoint" class="space-y-3 pt-6 border-t border-zinc-900">
+    <!-- 6. Streaming Endpoint -->
+    <section id="stream-endpoint" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">6. Streaming Endpoint</h2>
       <div class="flex items-center gap-3">
         <span class="px-2.5 py-1 rounded-lg bg-zinc-800 text-white font-mono text-xs font-bold border border-zinc-700">POST</span>
         <code class="text-base font-mono text-white">/api/v1/chat/stream</code>
       </div>
-      <p class="text-sm text-zinc-400">
-        Takes the exact same JSON body (<code class="text-zinc-200">{"question": "...", "session_id": "..."}</code>) and streams plain-text chunks in real time for live typing chat widgets.
-      </p>
+      <p class="text-sm text-zinc-400 leading-relaxed">Takes the same headers and body as <code class="text-zinc-200">/api/v1/chat</code>, and returns the answer as plain-text chunks (<code class="text-zinc-200">text/plain</code>) while it is generated. It does not return sources.</p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>curl -N "{{ website_url }}/api/v1/chat/stream" \
+  -H "Authorization: Bearer $SALESBOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What services do you offer?", "session_id": "visitor-7f3a9c"}'</code></pre>
     </section>
 
-    <!-- 5. Errors -->
+    <!-- 7. Errors -->
     <section id="errors" class="space-y-4 pt-6 border-t border-zinc-900">
-      <h2 class="text-xl font-bold text-white">5. Error Responses</h2>
-      <div class="grid sm:grid-cols-2 gap-4 text-xs">
-        <div class="rounded-xl bg-red-600 border border-red-400 p-4 text-white space-y-1">
-          <p class="font-bold font-mono">401 Unauthorized</p>
-          <p>Missing Bearer header, invalid token, or token has been revoked.</p>
-        </div>
-        <div class="rounded-xl bg-orange-500 border border-orange-300 p-4 text-white space-y-1">
-          <p class="font-bold font-mono">429 Too Many Requests</p>
-          <p>Rate limit exceeded (60 requests/minute per IP).</p>
-        </div>
+      <h2 class="text-xl font-bold text-white">7. Errors</h2>
+      <div class="rounded-xl border border-zinc-800 bg-zinc-950 overflow-x-auto">
+        <table class="w-full text-left text-xs text-zinc-300">
+          <thead class="text-zinc-500 border-b border-zinc-800"><tr><th class="px-4 py-2 font-semibold">Status</th><th class="px-4 py-2 font-semibold">Meaning</th><th class="px-4 py-2 font-semibold">What to do</th></tr></thead>
+          <tbody class="divide-y divide-zinc-900">
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">401</code></td><td class="px-4 py-2 align-top">The key is missing, malformed, invalid or revoked.</td><td class="px-4 py-2 align-top">Check the header and the key. Do not retry unchanged.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">404</code></td><td class="px-4 py-2 align-top">The bot linked to the key no longer exists.</td><td class="px-4 py-2 align-top">Create a key for an existing bot.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">422</code></td><td class="px-4 py-2 align-top">The request body failed validation.</td><td class="px-4 py-2 align-top">Fix the fields named in the response.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">429</code></td><td class="px-4 py-2 align-top">Rate limit exceeded.</td><td class="px-4 py-2 align-top">Wait, then retry with exponential backoff.</td></tr>
+          <tr><td class="px-4 py-2 align-top"><code class="text-zinc-200">5xx</code></td><td class="px-4 py-2 align-top">Server or upstream model error. The body may not be JSON.</td><td class="px-4 py-2 align-top">Retry a few times with exponential backoff.</td></tr>
+          </tbody>
+        </table>
       </div>
+      <p class="text-sm text-zinc-400 leading-relaxed">Error bodies:</p>
+      <pre class="rounded-xl bg-zinc-950 border border-zinc-800 p-4 text-xs font-mono text-zinc-200 overflow-x-auto leading-relaxed"><code>// 401, 404
+{ "detail": "Invalid or revoked API token." }
+
+// 422
+{ "detail": [ { "loc": ["body", "session_id"], "msg": "...", "type": "..." } ] }
+
+// 429
+{ "error": "Rate limit exceeded: 60 per 1 minute" }</code></pre>
+    </section>
+
+    <!-- 8. Rate Limits -->
+    <section id="rate-limits" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">8. Rate Limits</h2>
+      <p class="text-sm text-zinc-400 leading-relaxed">Each chat endpoint allows 60 requests per minute, counted by client IP address. All visitors served through your backend can therefore share one limit.</p>
+      <p class="text-sm text-zinc-400 leading-relaxed">No <code class="text-zinc-200">Retry-After</code> header is sent. On <code class="text-zinc-200">429</code>, wait and increase the delay after each attempt, for example 2, 4, then 8 seconds.</p>
+    </section>
+
+    <!-- 9. Security -->
+    <section id="security" class="space-y-4 pt-6 border-t border-zinc-900">
+      <h2 class="text-xl font-bold text-white">9. Security Best Practices</h2>
+      <ul class="list-disc pl-5 space-y-1.5 text-sm text-zinc-400 leading-relaxed">
+        <li>Call the API from your server. Have your website call your own backend, which adds the key.</li>
+        <li>Never put a key in front-end code, a mobile app, a URL, a screenshot or a support ticket.</li>
+        <li>Keep keys out of Git. Add <code class="text-zinc-200">.env</code> to <code class="text-zinc-200">.gitignore</code>.</li>
+        <li>Do not log the Authorization header.</li>
+        <li>Use separate keys for development and production.</li>
+        <li>Rate-limit your own public chat route so others cannot use up your quota.</li>
+        <li>Revoke keys you no longer use, and any key that may have been exposed.</li>
+      </ul>
     </section>
   </div>
 </main>
