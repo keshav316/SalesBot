@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+{% block title %}Workspace Dashboard — {{ app_name }}{% endblock %}
+
+{% block body %}
+<header class="sticky top-0 z-30 border-b border-zinc-800 glass-mono">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-4">
+      <a href="/" class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-white text-black flex items-center justify-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+        </div>
+        <span class="font-bold text-white">{{ app_name }}</span>
+      </a>
+      <span class="hidden sm:inline text-zinc-700">/</span>
+      <span class="hidden sm:inline text-sm text-zinc-400 font-medium">{{ user.company_name }}</span>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <select id="bot-selector" class="rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-sm text-white focus:border-white focus:outline-none">
+        {% for b in bots %}
+          <option value="{{ b.id }}" {% if b.id == active_bot.id %}selected{% endif %}>{{ b.name }}</option>
+        {% endfor %}
+      </select>
+      <button onclick="openNewBotModal()" class="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-zinc-200 transition">
+        + New Bot
+      </button>
+      <a href="/docs/api" class="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white hover:bg-zinc-900 transition">
+        API Docs
+      </a>
+      <form action="/api/auth/logout" method="POST" class="inline">
+        <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white hover:bg-zinc-900 transition">
+          Sign Out
+        </button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1 animate-fade-up">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-white tracking-tight" id="bot-title">{{ active_bot.name }}</h1>
+      <p class="text-sm text-zinc-400">Upload documents, click <strong class="text-white">Run</strong> to build the Neon Vector DB, then generate and test your API token.</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <span id="bot-status-badge" class="px-3 py-1 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-900 text-zinc-300">
+        Status: {{ active_bot.status }}
+      </span>
+      <a id="header-test-link" href="/bot/{{ active_bot.id }}/test" class="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-xs font-semibold text-black transition">
+        Live Test
+      </a>
+    </div>
+  </div>
+
+  <div class="grid lg:grid-cols-12 gap-8">
+    <!-- Left: Document Upload & Run -->
+    <section class="lg:col-span-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-6 space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-semibold text-white">1. Knowledge Base Documents</h2>
+          <p class="text-xs text-zinc-500">PDF, DOCX, XLSX, CSV, TXT, JSON (max 20 MB each)</p>
+        </div>
+        <button id="run-btn" onclick="runVectorBuild()"
+          class="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition flex items-center gap-2 disabled:opacity-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 3l14 9-14 9V3z"/>
+          </svg>
+          <span>Run</span>
+        </button>
+      </div>
+
+      <label id="dropzone" for="file-input"
+        class="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-zinc-800 hover:border-zinc-500 bg-black p-6 cursor-pointer transition text-center">
+        <svg class="w-8 h-8 text-zinc-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        <span class="text-sm font-medium text-zinc-200">Click to upload or drag &amp; drop files</span>
+        <span class="text-xs text-zinc-500 mt-1">Then click <strong class="text-zinc-300">Run</strong> to index into Neon pgvector</span>
+        <input id="file-input" type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.txt,.csv,.json" class="hidden" />
+      </label>
+
+      <div class="space-y-2 max-h-80 overflow-y-auto pr-1" id="documents-list">
+        <p class="text-xs text-zinc-500 text-center py-4">Loading documents...</p>
+      </div>
+      <div id="docs-warning-banner" class="hidden rounded-xl bg-orange-500 border border-orange-300 px-3.5 py-2.5 text-xs font-semibold text-white"></div>
+      <div id="docs-error-banner" class="hidden rounded-xl bg-red-600 border border-red-400 px-3.5 py-2.5 text-xs font-semibold text-white"></div>
+    </section>
+
+    <!-- Right: API Token Management & Test -->
+    <section class="lg:col-span-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-6 space-y-5">
+      <div>
+        <h2 class="text-lg font-semibold text-white">2. API Tokens &amp; Website Integration</h2>
+        <p class="text-xs text-zinc-500">Generate a token for your company website, copy it, or click <strong class="text-zinc-300">Test</strong>.</p>
+      </div>
+
+      <form id="token-form" class="flex gap-2">
+        <input id="token-name" type="text" required minlength="2" placeholder="e.g. Production Website Token"
+          class="flex-1 rounded-xl bg-black border border-zinc-800 px-4 py-2 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none" />
+        <button id="gen-token-btn" type="submit" class="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition whitespace-nowrap">
+          Generate Token
+        </button>
+      </form>
+
+      <div id="new-token-banner" class="hidden rounded-xl border border-zinc-600 bg-zinc-900 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-white">New Token Created — Copy Now</span>
+          <button onclick="document.getElementById('new-token-banner').classList.add('hidden')" class="text-xs text-zinc-400 hover:text-white">Dismiss</button>
+        </div>
+        <div class="flex items-center gap-2">
+          <code id="revealed-token" class="flex-1 rounded-lg bg-black border border-zinc-800 px-3 py-2 text-xs font-mono text-white overflow-x-auto"></code>
+          <button onclick="copyText(document.getElementById('revealed-token').textContent, 'API Token copied!')"
+            class="px-3 py-2 rounded-lg bg-white hover:bg-zinc-200 text-xs font-semibold text-black">
+            Copy
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button onclick="copyEmbedSnippet()" class="text-xs text-zinc-300 hover:text-white underline">
+            Copy Website Embed Snippet ({{ website_url }})
+          </button>
+          <a id="new-token-test-link" href="#" class="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-xs font-semibold text-black">
+            Test Token Now →
+          </a>
+        </div>
+      </div>
+
+      <div class="space-y-2.5 max-h-80 overflow-y-auto pr-1" id="tokens-list">
+        <p class="text-xs text-zinc-500 text-center py-4">Loading tokens...</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="new-bot-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 space-y-4 shadow-2xl">
+    <h3 class="text-lg font-bold text-white">Create New Sales Bot</h3>
+    <form id="new-bot-form" class="space-y-3">
+      <input id="new-bot-name" type="text" required minlength="2" placeholder="Bot Name (e.g. Hardware Catalog Bot)"
+        class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white" />
+      <input id="new-bot-desc" type="text" placeholder="Optional description"
+        class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeNewBotModal()" class="px-4 py-2 rounded-xl bg-zinc-900 text-xs font-semibold text-zinc-300">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-xs font-semibold text-black">Create Bot</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let activeBotId = "{{ active_bot.id }}";
+  let lastCreatedToken = "";
+  let pollTimer = null;
+  const INITIAL_STATUS = {{ initial_status_json | safe }};
+
+  function showListSkeletons() {
+    const sk = '<div class="h-14 rounded-xl skeleton"></div>'.repeat(2);
+    document.getElementById('documents-list').innerHTML = sk;
+    document.getElementById('tokens-list').innerHTML = sk;
+  }
+
+  const botSelector = document.getElementById('bot-selector');
+  botSelector.addEventListener('change', () => {
+    activeBotId = botSelector.value;
+    document.getElementById('bot-title').textContent = botSelector.options[botSelector.selectedIndex].text;
+    document.getElementById('header-test-link').href = `/bot/${activeBotId}/test`;
+    document.getElementById('new-token-banner').classList.add('hidden');
+    showListSkeletons();
+    refreshStatus();
+  });
+
+  function statusBadgeClass(status) {
+    if (status === 'ready' || status === 'indexed') return 'bg-white text-black border-white';
+    if (status === 'indexing') return 'bg-orange-500 text-white border-orange-300 animate-pulse';
+    if (status === 'uploaded') return 'bg-orange-500 text-white border-orange-300';
+    if (status === 'failed') return 'bg-red-600 text-white border-red-400';
+    return 'bg-zinc-900 text-zinc-400 border-zinc-800';
+  }
+
+  function renderStatus(data) {
+    const badge = document.getElementById('bot-status-badge');
+    badge.textContent = `Status: ${data.bot.status}`;
+    badge.className = `px-3 py-1 rounded-full text-xs font-semibold border ${statusBadgeClass(data.bot.status)}`;
+
+    const runBtn = document.getElementById('run-btn');
+    if (data.bot.status === 'indexing') {
+      runBtn.disabled = true;
+      runBtn.querySelector('span').textContent = 'Indexing...';
+      if (!pollTimer) pollTimer = setInterval(refreshStatus, 2000);
+    } else {
+      runBtn.disabled = false;
+      runBtn.querySelector('span').textContent = 'Run';
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    const warnBanner = document.getElementById('docs-warning-banner');
+    const errBanner = document.getElementById('docs-error-banner');
+    const hasPending = data.documents.some(d => d.status === 'uploaded');
+    if (hasPending && data.bot.status !== 'indexing') {
+      warnBanner.textContent = 'Warning: You have uploaded documents not yet indexed. Click "Run" to build the Neon vector database.';
+      warnBanner.classList.remove('hidden');
+    } else {
+      warnBanner.classList.add('hidden');
+    }
+    if (data.bot.status === 'failed' && data.bot.last_error) {
+      errBanner.textContent = `Error: ${data.bot.last_error}`;
+      errBanner.classList.remove('hidden');
+    } else {
+      errBanner.classList.add('hidden');
+    }
+
+    const docList = document.getElementById('documents-list');
+    if (!data.documents.length) {
+      docList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-6">No documents uploaded yet.</p>';
+    } else {
+      docList.innerHTML = data.documents.map(d => `
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-black border border-zinc-800 px-3.5 py-2.5">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-zinc-200 truncate">${d.filename}</p>
+            <p class="text-[11px] text-zinc-500">${(d.file_size / 1024).toFixed(1)} KB • ${d.chunk_count} chunks</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border ${statusBadgeClass(d.status)}">${d.status}</span>
+            <button onclick="deleteDoc('${d.id}')" class="text-xs text-zinc-500 hover:text-white px-1.5 py-1" title="Delete">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    const tokList = document.getElementById('tokens-list');
+    if (!data.tokens.length) {
+      tokList.innerHTML = '<p class="text-xs text-zinc-500 text-center py-6">No tokens generated yet.</p>';
+    } else {
+      tokList.innerHTML = data.tokens.map(t => {
+        const isRevoked = Boolean(t.revoked_at);
+        return `
+          <div class="flex items-center justify-between gap-3 rounded-xl bg-black border border-zinc-800 px-3.5 py-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <p class="text-sm font-semibold text-zinc-200 truncate">${t.name}</p>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${isRevoked ? 'bg-red-600 text-white border-red-400' : 'bg-white text-black border-white'}">
+                  ${isRevoked ? 'Revoked' : 'Active'}
+                </span>
+              </div>
+              <p class="text-xs font-mono text-zinc-500 mt-0.5">${t.token_prefix}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${!isRevoked ? `
+                <a href="/bot/${activeBotId}/test?token_id=${t.id}"
+                   class="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-xs font-semibold text-black transition">
+                  Test
+                </a>
+                <button onclick="revokeToken('${t.id}', this)"
+                   class="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-400 hover:text-white border border-zinc-800 transition">
+                  Revoke
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  async function refreshStatus() {
+    const res = await fetch(`/api/bots/${activeBotId}/status`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderStatus(data);
+  }
+
+  async function uploadFiles(files) {
+    if (!files || !files.length) return;
+    const formData = new FormData();
+    for (const f of files) formData.append('files', f);
+
+    const res = await fetch(`/api/bots/${activeBotId}/documents`, { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || 'Upload failed', 'error');
+      return;
+    }
+    showToast(`Uploaded ${data.uploaded.length} file(s). Click Run to index.`, 'warning');
+    refreshStatus();
+  }
+
+  document.getElementById('file-input').addEventListener('change', (e) => {
+    uploadFiles(e.target.files);
+    e.target.value = '';
+  });
+
+  const dropzone = document.getElementById('dropzone');
+  dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('border-white'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('border-white'));
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('border-white');
+    uploadFiles(e.dataTransfer.files);
+  });
+
+  async function deleteDoc(docId) {
+    const res = await fetch(`/api/bots/${activeBotId}/documents/${docId}`, { method: 'DELETE' });
+    if (res.ok) {
+      const data = await res.json();
+      showToast(`Removed document & ${data.deleted_chunks || 0} vector chunks from Neon`);
+      refreshStatus();
+    }
+  }
+
+  async function runVectorBuild() {
+    const runBtn = document.getElementById('run-btn');
+    runBtn.disabled = true;
+    runBtn.querySelector('span').textContent = 'Starting...';
+    const res = await fetch(`/api/bots/${activeBotId}/run`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      runBtn.disabled = false;
+      runBtn.querySelector('span').textContent = 'Run';
+      showToast(data.detail || 'Could not start ingestion', 'error');
+      return;
+    }
+    showToast('Building Neon pgvector index...', 'warning');
+    refreshStatus();
+  }
+
+  document.getElementById('token-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nameInput = document.getElementById('token-name');
+    const genBtn = document.getElementById('gen-token-btn');
+    setButtonLoading(genBtn, true, 'Generating...');
+    try {
+      const res = await fetch(`/api/bots/${activeBotId}/tokens`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nameInput.value }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || 'Failed to generate token', 'error');
+        return;
+      }
+      lastCreatedToken = data.raw_token;
+      document.getElementById('revealed-token').textContent = data.raw_token;
+      document.getElementById('new-token-test-link').href = data.test_url;
+      document.getElementById('new-token-banner').classList.remove('hidden');
+      nameInput.value = '';
+      showToast('API Token generated! Copy it now.');
+      refreshStatus();
+    } finally {
+      setButtonLoading(genBtn, false);
+    }
+  });
+
+  function copyEmbedSnippet() {
+    const snippet = `fetch("{{ website_url }}/api/v1/chat/stream", {\n  method: "POST",\n  headers: {\n    "Content-Type": "application/json",\n    "Authorization": "Bearer ${lastCreatedToken}"\n  },\n  body: JSON.stringify({ message: "Hello!", session_id: "visitor-1" })\n});`;
+    copyText(snippet, 'Website embed snippet copied!');
+  }
+
+  async function revokeToken(tokenId, btn) {
+    setButtonLoading(btn, true, 'Revoking...');
+    const res = await fetch(`/api/bots/${activeBotId}/tokens/${tokenId}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Token revoked');
+      refreshStatus();
+    } else {
+      setButtonLoading(btn, false);
+      showToast('Could not revoke token', 'error');
+    }
+  }
+
+  function openNewBotModal() { document.getElementById('new-bot-modal').classList.remove('hidden'); }
+  function closeNewBotModal() { document.getElementById('new-bot-modal').classList.add('hidden'); }
+
+  document.getElementById('new-bot-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/bots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: document.getElementById('new-bot-name').value,
+        description: document.getElementById('new-bot-desc').value,
+      }),
+    });
+    if (res.ok) window.location.reload();
+  });
+
+  // Render immediately on first paint with zero extra fetch delay
+  renderStatus(INITIAL_STATUS);
+</script>
+{% endblock %}

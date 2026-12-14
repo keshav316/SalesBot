@@ -1,0 +1,75 @@
+from functools import lru_cache
+from pathlib import Path
+import secrets
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+STORAGE_DIR = BASE_DIR / "storage" / "uploads"
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "SalesForge AI"
+    APP_TAGLINE: str = "Enterprise AI Sales Assistant Platform"
+
+    # Environment variables provided by user
+    NEON_VECTOR_DATABASE: str
+    GROQ_API: str
+    WEBSITE_URL: str = "http://127.0.0.1:8000"
+    RESEND_API_KEY: str | None = None
+    RESEND_FROM_EMAIL: str = "SalesForge AI <onboarding@resend.dev>"
+
+    # Optional overrides
+    HUGGINGFACEHUB_API_TOKEN: str | None = None
+    SECRET_KEY: str = secrets.token_hex(32)
+    TOKEN_HASH_PEPPER: str = "salesforge-default-pepper-change-in-prod"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    EMBEDDING_DIM: int = 384
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
+    GROQ_FALLBACK_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-120b")
+    MAX_UPLOAD_MB: int = 20
+
+    @property
+    def normalized_website_url(self) -> str:
+        return self.WEBSITE_URL.rstrip("/")
+
+    @property
+    def async_database_url(self) -> str:
+        """Convert standard postgres:// or postgresql:// Neon URL into postgresql+asyncpg://
+        while stripping query parameters unsupported by asyncpg (sslmode, channel_binding)."""
+        raw = self.NEON_VECTOR_DATABASE.strip()
+        if raw.startswith("postgres://"):
+            raw = "postgresql://" + raw[len("postgres://") :]
+        if raw.startswith("postgresql://") and "+asyncpg" not in raw:
+            raw = raw.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+        parsed = urlparse(raw)
+        filtered_qs = [
+            (k, v)
+            for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+            if k.lower() not in {"sslmode", "channel_binding"}
+        ]
+        return urlunparse(parsed._replace(query=urlencode(filtered_qs)))
+
+    @property
+    def use_ssl(self) -> bool:
+        return "sslmode=disable" not in self.NEON_VECTOR_DATABASE.lower()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

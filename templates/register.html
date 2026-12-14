@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Create Workspace — {{ app_name }}{% endblock %}
+
+{% block body %}
+<div class="min-h-screen flex flex-col justify-center items-center px-4 py-12 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-zinc-900 via-black to-black">
+  <a href="/" class="flex items-center gap-2.5 mb-8 animate-fade-up">
+    <div class="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center shadow-lg shadow-white/10">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+      </svg>
+    </div>
+    <span class="text-xl font-bold tracking-tight text-white">{{ app_name }}</span>
+  </a>
+
+  <div class="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950/95 p-8 shadow-2xl animate-fade-up">
+    <!-- Step 1: Sign Up Details -->
+    <div id="step-register">
+      <h1 class="text-2xl font-bold text-white tracking-tight">Create your workspace</h1>
+      <p class="mt-1 text-sm text-zinc-400">Deploy your custom AI sales assistant in minutes.</p>
+
+      <div id="error-box" class="hidden mt-4 rounded-xl bg-red-600 border border-red-400 px-4 py-3 text-xs font-semibold text-white shadow-lg shadow-red-950/50"></div>
+
+      <form id="register-form" class="mt-6 space-y-4">
+        <div>
+          <label for="full_name" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Full Name</label>
+          <input id="full_name" type="text" required minlength="2" placeholder="Keshav Gupta"
+            class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+        </div>
+
+        <div>
+          <label for="company_name" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Company Name</label>
+          <input id="company_name" type="text" required minlength="2" placeholder="TechNova Corp"
+            class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+        </div>
+
+        <div>
+          <label for="email" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Work Email</label>
+          <input id="email" type="email" required autocomplete="email" placeholder="you@company.com"
+            class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+        </div>
+
+        <div>
+          <label for="password" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Password (min 8 chars)</label>
+          <div class="relative">
+            <input id="password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••"
+              class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 pr-16 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+            <button type="button" onclick="togglePwd('password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-white">Show</button>
+          </div>
+        </div>
+
+        <button id="submit-btn" type="submit"
+          class="w-full py-3 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition disabled:opacity-50">
+          Create Workspace
+        </button>
+      </form>
+    </div>
+
+    <!-- Step 2: Resend Email Verification -->
+    <div id="step-otp" class="hidden space-y-5">
+      <div>
+        <span class="inline-block px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-zinc-300 mb-2">
+          Email Verification
+        </span>
+        <h2 class="text-2xl font-bold text-white tracking-tight">Verify your email</h2>
+        <p class="mt-1 text-sm text-zinc-400">
+          Enter the 6-digit code sent via Resend to <span id="otp-email-display" class="text-white font-medium"></span>.
+        </p>
+      </div>
+
+      <div id="otp-error-box" class="hidden rounded-xl bg-red-600 border border-red-400 px-4 py-3 text-xs font-semibold text-white shadow-lg shadow-red-950/50"></div>
+
+      <form id="otp-form" class="space-y-4">
+        <div>
+          <label for="otp-code" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">6-Digit Code</label>
+          <input id="otp-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="000000"
+            class="w-full rounded-xl bg-black border border-zinc-700 px-4 py-3 text-center font-mono text-2xl tracking-[0.35em] text-white placeholder-zinc-700 focus:border-white focus:outline-none" />
+        </div>
+        <button id="verify-btn" type="submit"
+          class="w-full py-3 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition disabled:opacity-50">
+          Verify &amp; Launch Dashboard
+        </button>
+      </form>
+
+      <div class="flex items-center justify-between text-xs text-zinc-400">
+        <button type="button" onclick="resendOtp()" id="resend-btn" class="hover:text-white underline">Resend code</button>
+      </div>
+    </div>
+
+    <p class="mt-6 text-center text-sm text-zinc-500">
+      Already have an account?
+      <a href="/login" class="text-white hover:underline font-semibold">Sign in</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let pendingEmail = '';
+
+  function togglePwd(id, btn) {
+    const input = document.getElementById(id);
+    const isPwd = input.type === 'password';
+    input.type = isPwd ? 'text' : 'password';
+    btn.textContent = isPwd ? 'Hide' : 'Show';
+  }
+
+  document.getElementById('register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('error-box');
+    const btn = document.getElementById('submit-btn');
+    errBox.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Creating workspace...';
+
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          full_name: document.getElementById('full_name').value,
+          company_name: document.getElementById('company_name').value,
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.detail || 'Registration failed.';
+        errBox.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Create Workspace';
+        return;
+      }
+      if (data.requires_otp) {
+        pendingEmail = data.email;
+        document.getElementById('otp-email-display').textContent = pendingEmail;
+        document.getElementById('step-register').classList.add('hidden');
+        document.getElementById('step-otp').classList.remove('hidden');
+        document.getElementById('otp-code').focus();
+        return;
+      }
+      window.location.href = data.redirect || '/dashboard';
+    } catch {
+      errBox.textContent = 'Network error. Please try again.';
+      errBox.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = 'Create Workspace';
+    }
+  });
+
+  document.getElementById('otp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('otp-error-box');
+    const btn = document.getElementById('verify-btn');
+    errBox.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Verifying...';
+
+    try {
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: pendingEmail,
+          code: document.getElementById('otp-code').value,
+          purpose: 'register',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.detail || 'Verification failed.';
+        errBox.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Verify & Launch Dashboard';
+        return;
+      }
+      window.location.href = data.redirect || '/dashboard';
+    } catch {
+      errBox.textContent = 'Network error. Please try again.';
+      errBox.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = 'Verify & Launch Dashboard';
+    }
+  });
+
+  async function resendOtp() {
+    const btn = document.getElementById('resend-btn');
+    btn.disabled = true;
+    const res = await fetch('/api/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: pendingEmail, purpose: 'register' }),
+    });
+    if (res.ok) showToast('Verification code resent!');
+    else showToast('Could not resend code', 'error');
+    setTimeout(() => { btn.disabled = false; }, 15000);
+  }
+</script>
+{% endblock %}

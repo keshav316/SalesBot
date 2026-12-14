@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ app_name or "SalesForge AI" }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #000000;
+      color: #f4f4f5;
+    }
+    .glass-mono {
+      background: rgba(9, 9, 11, 0.82);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes marquee {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+    .animate-fade-up {
+      animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .animate-marquee {
+      display: flex;
+      width: max-content;
+      animation: marquee 28s linear infinite;
+    }
+    .animate-marquee:hover {
+      animation-play-state: paused;
+    }
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1), transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .skeleton {
+      background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.3s infinite linear;
+    }
+    #top-progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2px;
+      width: 0%;
+      background: #ffffff;
+      z-index: 100;
+      transition: width 0.25s ease, opacity 0.2s ease;
+    }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="bg-black text-zinc-100 antialiased min-h-screen flex flex-col selection:bg-white selection:text-black">
+  <div id="top-progress"></div>
+
+  <!-- Instant Skeleton Page Overlay during Navigation -->
+  <div id="page-skeleton" class="hidden fixed inset-0 z-50 bg-black/95 backdrop-blur-sm p-6 sm:p-10 overflow-hidden">
+    <div class="max-w-7xl mx-auto space-y-6">
+      <div class="flex items-center justify-between border-b border-zinc-900 pb-4">
+        <div class="h-8 w-44 rounded-xl skeleton"></div>
+        <div class="flex gap-3">
+          <div class="h-8 w-24 rounded-lg skeleton"></div>
+          <div class="h-8 w-24 rounded-lg skeleton"></div>
+        </div>
+      </div>
+      <div class="h-10 w-72 rounded-xl skeleton"></div>
+      <div class="grid lg:grid-cols-2 gap-8">
+        <div class="h-72 rounded-2xl border border-zinc-900 skeleton"></div>
+        <div class="h-72 rounded-2xl border border-zinc-900 skeleton"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  {% block body %}{% endblock %}
+
+  <script>
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const el = document.createElement('div');
+      let colors = 'bg-white border-zinc-200 text-black';
+      if (type === 'error') {
+        colors = 'bg-red-600 border-red-400 text-white shadow-red-950/60';
+      } else if (type === 'warning') {
+        colors = 'bg-orange-500 border-orange-300 text-white shadow-orange-950/60';
+      }
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 ${colors}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
+    }
+
+    async function copyText(text, label = 'Copied to clipboard!') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(label, 'success');
+      } catch {
+        showToast('Unable to copy automatically', 'error');
+      }
+    }
+
+    // Instant button loading helper so every click gives immediate feedback
+    function setButtonLoading(btn, isLoading, loadingLabel = 'Processing...') {
+      if (!btn) return;
+      if (isLoading) {
+        if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('opacity-75', 'cursor-wait');
+        btn.innerHTML = `<span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-full border-2 border-current border-t-transparent animate-spin"></span><span>${loadingLabel}</span></span>`;
+      } else {
+        btn.disabled = false;
+        btn.classList.remove('opacity-75', 'cursor-wait');
+        if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+      }
+    }
+
+    // Hover-prefetch internal pages & show instant top progress + skeleton on slow navigations
+    const prefetched = new Set();
+    document.addEventListener('mouseover', (e) => {
+      const link = e.target.closest('a[href^="/"]');
+      if (!link) return;
+      const href = link.getAttribute('href');
+      if (!href || href.startsWith('/api/') || prefetched.has(href)) return;
+      prefetched.add(href);
+      const pf = document.createElement('link');
+      pf.rel = 'prefetch';
+      pf.href = href;
+      document.head.appendChild(pf);
+    });
+
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest('a[href^="/"]');
+      if (!link || link.target === '_blank' || e.metaKey || e.ctrlKey) return;
+      const href = link.getAttribute('href');
+      if (!href || href.startsWith('/#') || href.startsWith('#')) return;
+      const bar = document.getElementById('top-progress');
+      if (bar) { bar.style.width = '70%'; }
+      setTimeout(() => {
+        const sk = document.getElementById('page-skeleton');
+        if (sk) sk.classList.remove('hidden');
+      }, 120);
+    });
+
+    // Instant, zero-delay scroll reveal
+    document.addEventListener('DOMContentLoaded', () => {
+      const els = document.querySelectorAll('.reveal');
+      if (!els.length) return;
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach(e => {
+          if (e.isIntersecting) {
+            e.target.classList.add('visible');
+            io.unobserve(e.target);
+          }
+        });
+      }, { threshold: 0.08 });
+      els.forEach(el => io.observe(el));
+    });
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

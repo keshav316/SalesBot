@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Sign In — {{ app_name }}{% endblock %}
+
+{% block body %}
+<div class="min-h-screen flex flex-col justify-center items-center px-4 py-12 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-zinc-900 via-black to-black">
+  <a href="/" class="flex items-center gap-2.5 mb-8 animate-fade-up">
+    <div class="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center shadow-lg shadow-white/10">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+      </svg>
+    </div>
+    <span class="text-xl font-bold tracking-tight text-white">{{ app_name }}</span>
+  </a>
+
+  <div class="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950/95 p-8 shadow-2xl animate-fade-up">
+    <h1 class="text-2xl font-bold text-white tracking-tight">Welcome back</h1>
+    <p class="mt-1 text-sm text-zinc-400">Sign in to manage your vector knowledge bases and API tokens.</p>
+
+    <div id="error-box" class="hidden mt-4 rounded-xl bg-red-600 border border-red-400 px-4 py-3 text-xs font-semibold text-white shadow-lg shadow-red-950/50"></div>
+
+    <form id="login-form" class="mt-6 space-y-4">
+      <div>
+        <label for="email" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Work Email</label>
+        <input id="email" type="email" required autocomplete="email" placeholder="you@company.com"
+          class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+      </div>
+
+      <div>
+        <label for="password" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Password</label>
+        <div class="relative">
+          <input id="password" type="password" required autocomplete="current-password" placeholder="••••••••"
+            class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 pr-16 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+          <button type="button" onclick="togglePwd('password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-white">Show</button>
+        </div>
+      </div>
+
+      <button id="submit-btn" type="submit"
+        class="w-full py-3 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition disabled:opacity-50">
+        Sign In
+      </button>
+    </form>
+
+    <p class="mt-6 text-center text-sm text-zinc-500">
+      New to {{ app_name }}?
+      <a href="/register" class="text-white hover:underline font-semibold">Create workspace</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function togglePwd(id, btn) {
+    const input = document.getElementById(id);
+    const isPwd = input.type === 'password';
+    input.type = isPwd ? 'text' : 'password';
+    btn.textContent = isPwd ? 'Hide' : 'Show';
+  }
+
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('error-box');
+    const btn = document.getElementById('submit-btn');
+    errBox.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.detail || 'Invalid email or password.';
+        errBox.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Sign In';
+        return;
+      }
+      window.location.href = data.redirect || '/dashboard';
+    } catch {
+      errBox.textContent = 'Network error. Please try again.';
+      errBox.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  });
+</script>
+{% endblock %}
