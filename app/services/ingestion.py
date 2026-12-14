@@ -4,9 +4,9 @@ from pathlib import Path
 import uuid
 
 import docx
+from fastembed import TextEmbedding
 import pandas as pd
 from pypdf import PdfReader
-from sentence_transformers import SentenceTransformer
 from sqlalchemy import delete, func, select
 
 from app.config import get_settings
@@ -19,16 +19,15 @@ ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".xls", ".txt", ".csv", ".json"}
 
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
-    return SentenceTransformer(settings.EMBEDDING_MODEL)
+def get_embedding_model() -> TextEmbedding:
+    return TextEmbedding(model_name=settings.EMBEDDING_MODEL)
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
     if not texts:
         return []
     model = get_embedding_model()
-    vectors = model.encode(texts, normalize_embeddings=True, show_progress_bar=False)
-    return [vec.tolist() for vec in vectors]
+    return [vec.tolist() for vec in model.embed(texts)]
 
 
 def extract_text_from_file(file_path: Path) -> list[dict]:
