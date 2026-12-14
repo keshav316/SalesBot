@@ -32,7 +32,7 @@ async def hybrid_retrieve(
     db: AsyncSession, bot_id: uuid.UUID, query: str, top_k: int = 6
 ) -> list[dict]:
     """Perform tenant-isolated hybrid retrieval (Neon pgvector cosine + Postgres FTS) with RRF."""
-    query_vecs = await asyncio.to_thread(embed_texts, [query])
+    query_vecs = await asyncio.to_thread(embed_texts, [query], True)
     if not query_vecs:
         return []
     query_vec_str = "[" + ",".join(f"{x:.6f}" for x in query_vecs[0]) + "]"

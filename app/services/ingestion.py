@@ -18,14 +18,9 @@ settings = get_settings()
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".txt", ".csv", ".json"}
 
 
-HF_BATCH_SIZE = 32
-
-
-def _hf_url() -> str:
-    return (
-        "https://router.huggingface.co/hf-inference/models/"
-        f"{settings.EMBEDDING_MODEL}/pipeline/feature-extraction"
-    )
+GEMINI_BATCH_SIZE = 50
+GEMINI_MODEL = "gemini-embedding-001"
+GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:batchEmbedContents"
 
 
 def _normalize(vec: list[float]) -> list[float]:
@@ -33,37 +28,47 @@ def _normalize(vec: list[float]) -> list[float]:
     return [x / norm for x in vec]
 
 
-def _hf_embed_batch(client: httpx.Client, batch: list[str]) -> list[list[float]]:
-    payload = {"inputs": batch, "options": {"wait_for_model": True}}
+def _gemini_embed_batch(client: httpx.Client, batch: list[str], task_type: str) -> list[list[float]]:
+    payload = {
+        "requests": [
+            {
+                "model": f"models/{GEMINI_MODEL}",
+                "content": {"parts": [{"text": t}]},
+                "taskType": task_type,
+                "outputDimensionality": settings.EMBEDDING_DIM,
+            }
+            for t in batch
+        ]
+    }
     last_err = "unknown error"
     for attempt in range(4):
-        resp = client.post(_hf_url(), json=payload)
+        resp = client.post(GEMINI_URL, json=payload)
         if resp.status_code == 200:
-            data = resp.json()
-            if data and not isinstance(data[0][0], list):  # one vector per input
-                return [_normalize(v) for v in data]
-            raise RuntimeError("Unexpected embedding response shape from HuggingFace.")
+            embs = resp.json().get("embeddings", [])
+            if len(embs) != len(batch):
+                raise RuntimeError("Unexpected embedding response from Gemini.")
+            # Truncated (non-3072) dimensions are not unit length, so normalize.
+            return [_normalize(e["values"]) for e in embs]
         last_err = f"{resp.status_code}: {resp.text[:200]}"
-        if resp.status_code in (429, 503, 502, 504):
-            time.sleep(2 * (attempt + 1))
+        if resp.status_code in (429, 500, 502, 503, 504):
+            time.sleep(3 * (attempt + 1))
             continue
         break
-    raise RuntimeError(f"HuggingFace embedding request failed ({last_err})")
+    raise RuntimeError(f"Gemini embedding request failed ({last_err})")
 
 
-def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed texts remotely via the HuggingFace Inference API; no model is loaded locally."""
+def embed_texts(texts: list[str], query: bool = False) -> list[list[float]]:
+    """Embed texts remotely via the Gemini API; no model is loaded locally."""
     if not texts:
         return []
-    token = settings.hf_token
-    if not token:
-        raise RuntimeError("HUGGING_FACE token is not set.")
+    key = settings.GEMINI_API_KEY
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+    task_type = "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
     out: list[list[float]] = []
-    with httpx.Client(
-        headers={"Authorization": f"Bearer {token}"}, timeout=60.0
-    ) as client:
-        for i in range(0, len(texts), HF_BATCH_SIZE):
-            out.extend(_hf_embed_batch(client, texts[i : i + HF_BATCH_SIZE]))
+    with httpx.Client(headers={"x-goog-api-key": key}, timeout=60.0) as client:
+        for i in range(0, len(texts), GEMINI_BATCH_SIZE):
+            out.extend(_gemini_embed_batch(client, texts[i : i + GEMINI_BATCH_SIZE], task_type))
     return out
 
 

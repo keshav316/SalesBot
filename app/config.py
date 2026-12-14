@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     # Optional overrides
     HUGGINGFACEHUB_API_TOKEN: str | None = None
     HF_TOKEN: str | None = None
+    GEMINI_API_KEY: str | None = None
     HUGGING_FACE: str | None = None
     SECRET_KEY: str = secrets.token_hex(32)
     TOKEN_HASH_PEPPER: str = "salesforge-default-pepper-change-in-prod"

@@ -19,7 +19,7 @@ services:
         sync: false
       - key: WEBSITE_URL
         sync: false           # set to your https://<name>.onrender.com URL
-      - key: HUGGING_FACE
+      - key: GEMINI_API_KEY
         sync: false
       - key: RESEND_API_KEY
         sync: false
