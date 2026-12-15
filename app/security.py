@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
+import hmac
 import secrets
 import uuid
 
@@ -27,11 +28,19 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hasher.verify(plain_password, hashed_password)
 
 
-def create_session_token(user_id: uuid.UUID, email: str) -> str:
+def password_fingerprint(password_hash: str) -> str:
+    """Changes whenever the password does, which invalidates older sessions."""
+    return hmac.new(
+        settings.SECRET_KEY.encode("utf-8"), password_hash.encode("utf-8"), hashlib.sha256
+    ).hexdigest()[:16]
+
+
+def create_session_token(user_id: uuid.UUID, email: str, password_hash: str) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "email": email,
+        "pwv": password_fingerprint(password_hash),
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
     }
@@ -74,7 +83,12 @@ async def get_optional_user(
     except ValueError:
         return None
     result = await db.execute(select(User).where(User.id == user_uuid, User.is_active.is_(True)))
-    return result.scalar_one_or_none()
+    user = result.scalar_one_or_none()
+    if not user or not hmac.compare_digest(
+        str(payload.get("pwv", "")), password_fingerprint(user.password_hash)
+    ):
+        return None
+    return user
 
 
 async def get_current_user(

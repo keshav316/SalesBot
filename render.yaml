@@ -21,5 +21,7 @@ services:
         sync: false           # set to your https://<name>.onrender.com URL
       - key: GEMINI_API_KEY
         sync: false
-      - key: RESEND_API_KEY
+      - key: BREVO_API_KEY
         sync: false
+      - key: BREVO_FROM_EMAIL
+        sync: false           # a sender verified in Brevo

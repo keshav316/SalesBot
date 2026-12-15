@@ -47,14 +47,21 @@ async def hybrid_retrieve(
             ORDER BY embedding <=> CAST(:qvec AS vector)
             LIMIT 12
         ),
+        keywords AS (
+            -- Match ANY word of the question; plainto_tsquery alone requires ALL of them.
+            SELECT CAST(
+                replace(CAST(plainto_tsquery('english', :qtext) AS text), '&', '|') AS tsquery
+            ) AS query
+        ),
         sparse AS (
             SELECT id, content, metadata_json,
                    ROW_NUMBER() OVER (
-                       ORDER BY ts_rank_cd(search_tsv, plainto_tsquery('english', :qtext)) DESC
+                       ORDER BY ts_rank_cd(search_tsv, keywords.query) DESC
                    ) AS rank_s
-            FROM document_chunks
+            FROM document_chunks, keywords
             WHERE bot_id = :bot_id
-              AND search_tsv @@ plainto_tsquery('english', :qtext)
+              AND search_tsv @@ keywords.query
+            ORDER BY rank_s
             LIMIT 12
         ),
         combined AS (

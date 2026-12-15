@@ -27,8 +27,9 @@ class Settings(BaseSettings):
     NEON_VECTOR_DATABASE: str
     GROQ_API: str
     WEBSITE_URL: str = "http://127.0.0.1:8000"
-    RESEND_API_KEY: str | None = None
-    RESEND_FROM_EMAIL: str = "SalesForge AI <onboarding@resend.dev>"
+    BREVO_API_KEY: str | None = None
+    BREVO_FROM_EMAIL: str | None = None  # must be a verified sender in Brevo
+    BREVO_FROM_NAME: str = "SalesForge AI"
 
     # Optional overrides
     HUGGINGFACEHUB_API_TOKEN: str | None = None

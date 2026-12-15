@@ -1,15 +1,17 @@
 from datetime import datetime, timedelta, timezone
+import logging
+import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import AsyncSessionLocal, get_db
 from app.models import Bot, EmailOTP, User
 from app.security import (
     SESSION_COOKIE_NAME,
@@ -17,7 +19,13 @@ from app.security import (
     hash_password,
     verify_password,
 )
-from app.services.email import generate_otp_code, hash_otp_code, send_otp_email
+from app.services.email import (
+    generate_otp_code,
+    hash_otp_code,
+    send_otp_email,
+    send_password_changed_email,
+    send_password_reset_email,
+)
 
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -107,7 +115,7 @@ async def register(
     db.add(default_bot)
     await db.commit()
 
-    if settings.RESEND_API_KEY:
+    if settings.BREVO_API_KEY:
         sent, err = await _issue_and_send_otp(db, email_norm, "register")
         if sent:
             return JSONResponse(
@@ -120,16 +128,16 @@ async def register(
                 },
                 status_code=status.HTTP_201_CREATED,
             )
-        # If Resend rejects (e.g. unverified sender domain in test mode), surface clear message
+        # If Brevo rejects (e.g. unverified sender or blocked IP), surface a message
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=err or "Failed to send verification email via Resend.",
+            detail=err or "Failed to send verification email via Brevo.",
         )
 
-    # Fallback if RESEND_API_KEY is not set
+    # Fallback if BREVO_API_KEY is not set
     user.is_verified = True
     await db.commit()
-    token = create_session_token(user.id, user.email)
+    token = create_session_token(user.id, user.email, user.password_hash)
     response = JSONResponse(
         {"ok": True, "requires_otp": False, "redirect": "/dashboard"},
         status_code=status.HTTP_201_CREATED,
@@ -152,7 +160,7 @@ async def login(
             detail="Invalid email or password.",
         )
 
-    token = create_session_token(user.id, user.email)
+    token = create_session_token(user.id, user.email, user.password_hash)
     response = JSONResponse(
         {"ok": True, "requires_otp": False, "redirect": "/dashboard"}
     )
@@ -231,9 +239,141 @@ async def verify_otp(
     user.is_verified = True
     await db.commit()
 
-    token = create_session_token(user.id, user.email)
+    token = create_session_token(user.id, user.email, user.password_hash)
     response = JSONResponse({"ok": True, "redirect": "/dashboard"})
     _set_auth_cookie(response, token)
+    return response
+
+
+RESET_TOKEN_MINUTES = 30
+RESET_EMAILS_PER_HOUR = 3
+logger = logging.getLogger("salesforge")
+
+
+class ForgotPasswordPayload(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordPayload(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=8, max_length=128)
+
+
+def _hash_reset_token(token: str) -> str:
+    return hash_otp_code("", "reset", token)
+
+
+async def _send_reset_link(email: str) -> None:
+    """Runs after the response, so timing does not reveal whether the account exists."""
+    async with AsyncSessionLocal() as db:
+        user = await db.scalar(
+            select(User).where(User.email == email, User.is_active.is_(True))
+        )
+        if not user:
+            return
+
+        now = datetime.now(timezone.utc)
+        recent = await db.scalar(
+            select(func.count(EmailOTP.id)).where(
+                EmailOTP.email == email,
+                EmailOTP.purpose == "reset",
+                EmailOTP.created_at > now - timedelta(hours=1),
+            )
+        )
+        if recent >= RESET_EMAILS_PER_HOUR:
+            return
+
+        # Only the newest link works.
+        await db.execute(
+            update(EmailOTP)
+            .where(
+                EmailOTP.email == email,
+                EmailOTP.purpose == "reset",
+                EmailOTP.consumed_at.is_(None),
+            )
+            .values(consumed_at=now)
+        )
+        token = secrets.token_urlsafe(32)
+        db.add(
+            EmailOTP(
+                email=email,
+                purpose="reset",
+                code_hash=_hash_reset_token(token),
+                expires_at=now + timedelta(minutes=RESET_TOKEN_MINUTES),
+            )
+        )
+        await db.commit()
+
+    # The token sits after "#", which browsers never send to servers or their logs.
+    link = f"{settings.normalized_website_url}/reset-password#token={token}"
+    sent, err = await send_password_reset_email(email, link, RESET_TOKEN_MINUTES)
+    if not sent:
+        logger.error("Password reset email was not sent: %s", err)
+
+
+@router.post("/forgot-password")
+@limiter.limit("5/minute")
+async def forgot_password(
+    request: Request, payload: ForgotPasswordPayload, background_tasks: BackgroundTasks
+):
+    if not settings.BREVO_API_KEY or not settings.BREVO_FROM_EMAIL:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset email is not configured.",
+        )
+    background_tasks.add_task(_send_reset_link, payload.email.strip().lower())
+    return {
+        "ok": True,
+        "message": "If an account exists for that email, we have sent a reset link.",
+    }
+
+
+@router.post("/reset-password")
+@limiter.limit("10/minute")
+async def reset_password(
+    request: Request,
+    payload: ResetPasswordPayload,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="This reset link is invalid or has expired. Please request a new one.",
+    )
+    now = datetime.now(timezone.utc)
+    # Claim the token in one statement so it cannot be used twice.
+    email = await db.scalar(
+        update(EmailOTP)
+        .where(
+            EmailOTP.code_hash == _hash_reset_token(payload.token),
+            EmailOTP.purpose == "reset",
+            EmailOTP.consumed_at.is_(None),
+            EmailOTP.expires_at > now,
+        )
+        .values(consumed_at=now)
+        .returning(EmailOTP.email)
+    )
+    if not email:
+        raise invalid
+    user = await db.scalar(
+        select(User).where(User.email == email, User.is_active.is_(True))
+    )
+    if not user:
+        raise invalid
+
+    user.password_hash = hash_password(payload.password)
+    user.is_verified = True  # the link proved control of the mailbox
+    # Cancel any other outstanding codes for this account.
+    await db.execute(
+        update(EmailOTP)
+        .where(EmailOTP.email == email, EmailOTP.consumed_at.is_(None))
+        .values(consumed_at=now)
+    )
+    await db.commit()
+
+    background_tasks.add_task(send_password_changed_email, email)
+    response = JSONResponse({"ok": True, "redirect": "/login?reset=success"})
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     return response
 
 

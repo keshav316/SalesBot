@@ -59,6 +59,23 @@ async def login_page(
     )
 
 
+@router.get("/forgot-password", response_class=HTMLResponse)
+async def forgot_password_page(request: Request):
+    return templates.TemplateResponse(
+        request, "forgot_password.html", {"app_name": settings.APP_NAME}
+    )
+
+
+@router.get("/reset-password", response_class=HTMLResponse)
+async def reset_password_page(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "reset_password.html",
+        {"app_name": settings.APP_NAME},
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
 @router.get("/register", response_class=HTMLResponse)
 async def register_page(
     request: Request, user: User | None = Depends(get_optional_user)
