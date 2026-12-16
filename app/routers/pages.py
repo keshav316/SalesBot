@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import BASE_DIR, get_settings
 from app.database import get_db
 from app.models import ApiToken, Bot, ChatMessage, Document, DocumentChunk, User
-from app.security import get_optional_user
+from app.security import admin_login_enabled, current_admin, get_optional_user, is_admin
 
 
 router = APIRouter(tags=["pages"])
@@ -56,6 +56,27 @@ async def login_page(
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_302_FOUND)
     return templates.TemplateResponse(
         request, "login.html", {"app_name": settings.APP_NAME}
+    )
+
+
+@router.get("/admin", response_class=HTMLResponse)
+async def admin_page(request: Request, user: User | None = Depends(get_optional_user)):
+    principal = current_admin(request, user)
+    if not principal:
+        return RedirectResponse(url="/admin/login", status_code=status.HTTP_302_FOUND)
+    return templates.TemplateResponse(
+        request, "admin.html", {"app_name": settings.APP_NAME, "admin_email": principal.email}
+    )
+
+
+@router.get("/admin/login", response_class=HTMLResponse)
+async def admin_login_page(request: Request, user: User | None = Depends(get_optional_user)):
+    if current_admin(request, user):
+        return RedirectResponse(url="/admin", status_code=status.HTTP_302_FOUND)
+    return templates.TemplateResponse(
+        request,
+        "admin_login.html",
+        {"app_name": settings.APP_NAME, "configured": admin_login_enabled()},
     )
 
 
@@ -160,6 +181,7 @@ async def dashboard_page(
             "user": user,
             "app_name": settings.APP_NAME,
             "website_url": settings.normalized_website_url,
+            "is_admin": is_admin(user),
             "bots": bots,
             "active_bot": active_bot,
             "initial_status_json": json.dumps(initial_status),

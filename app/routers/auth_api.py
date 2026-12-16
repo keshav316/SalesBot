@@ -159,6 +159,11 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been suspended. Please contact support.",
+        )
 
     token = create_session_token(user.id, user.email, user.password_hash)
     response = JSONResponse(
@@ -233,7 +238,7 @@ async def verify_otp(
     otp_row.consumed_at = now
     user_res = await db.execute(select(User).where(User.email == email_norm))
     user = user_res.scalar_one_or_none()
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
     user.is_verified = True

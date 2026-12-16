@@ -55,6 +55,10 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
+        # Small additive migration: create_all does not add columns to existing tables
+        await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false")
+        )
         # Create HNSW vector index & GIN full-text index if not already present
         await conn.execute(
             text(

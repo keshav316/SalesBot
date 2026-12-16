@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
 import hashlib
 import hmac
 import secrets
 import uuid
 
 from fastapi import Depends, HTTPException, Request, status
+from urllib.parse import urlparse
 import jwt
 from pwdlib import PasswordHash
 from sqlalchemy import select
@@ -91,6 +93,21 @@ async def get_optional_user(
     return user
 
 
+def is_admin(user: User) -> bool:
+    """Admins are accounts flagged in the database, or listed in ADMIN_EMAILS."""
+    return bool(
+        user.is_active
+        and user.is_verified
+        and (user.is_admin or user.email.lower() in settings.admin_emails)
+    )
+
+
+def admin_source(user: User) -> str | None:
+    if user.email.lower() in settings.admin_emails:
+        return "env"
+    return "db" if user.is_admin else None
+
+
 async def get_current_user(
     user: User | None = Depends(get_optional_user),
 ) -> User:
@@ -100,3 +117,97 @@ async def get_current_user(
             detail="Authentication required.",
         )
     return user
+
+
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+ADMIN_COOKIE_NAME = "salesforge_admin"
+
+
+@dataclass(frozen=True)
+class AdminPrincipal:
+    """Who is acting in the admin console: the env-credential admin (id None) or an admin user."""
+
+    id: uuid.UUID | None
+    email: str
+
+
+def admin_login_enabled() -> bool:
+    return bool(settings.ADMIN_ID and (settings.ADMIN_PASSWORD or settings.ADMIN_PASSWORD_HASH))
+
+
+def check_admin_credentials(admin_id: str, password: str) -> bool:
+    """Constant-time check of the configured admin ID and password."""
+    if not admin_login_enabled():
+        return False
+    id_ok = hmac.compare_digest(admin_id.strip().encode(), (settings.ADMIN_ID or "").strip().encode())
+    if settings.ADMIN_PASSWORD_HASH:
+        try:
+            pw_ok = verify_password(password, settings.ADMIN_PASSWORD_HASH)
+        except Exception:
+            pw_ok = False
+    else:
+        pw_ok = hmac.compare_digest(password.encode(), (settings.ADMIN_PASSWORD or "").encode())
+    return id_ok and pw_ok
+
+
+def _admin_credential_fingerprint() -> str:
+    secret = settings.ADMIN_PASSWORD_HASH or settings.ADMIN_PASSWORD or ""
+    return hmac.new(settings.SECRET_KEY.encode(), f"admin:{settings.ADMIN_ID}:{secret}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def create_admin_session_token() -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": settings.ADMIN_ID,
+        "role": "admin",
+        "cv": _admin_credential_fingerprint(),  # changing the credentials signs everyone out
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.ADMIN_SESSION_MINUTES),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def admin_from_cookie(request: Request) -> AdminPrincipal | None:
+    token = request.cookies.get(ADMIN_COOKIE_NAME)
+    if not token or not admin_login_enabled():
+        return None
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    if payload.get("role") != "admin" or not hmac.compare_digest(str(payload.get("cv", "")), _admin_credential_fingerprint()):
+        return None
+    return AdminPrincipal(id=None, email=str(settings.ADMIN_ID))
+
+
+def current_admin(request: Request, user: User | None) -> AdminPrincipal | None:
+    principal = admin_from_cookie(request)
+    if principal:
+        return principal
+    if user and is_admin(user):
+        return AdminPrincipal(id=user.id, email=user.email)
+    return None
+
+
+def check_same_origin(request: Request) -> None:
+    """CSRF defence on top of SameSite: refuse state-changing requests that came from another site."""
+    if request.method in _SAFE_METHODS:
+        return
+    if request.headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request blocked.")
+    origin = request.headers.get("origin")
+    if origin:
+        allowed = {urlparse(settings.normalized_website_url).netloc, request.headers.get("host", "")}
+        if urlparse(origin).netloc not in allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-site request blocked.")
+
+
+async def require_admin(
+    request: Request, user: User | None = Depends(get_optional_user)
+) -> AdminPrincipal:
+    """Gate for every admin API route."""
+    principal = current_admin(request, user)
+    if not principal:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin sign-in required.")
+    check_same_origin(request)
+    return principal

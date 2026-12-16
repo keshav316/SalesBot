@@ -29,9 +29,9 @@
 
 <main class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col">
   {% if chunk_count == 0 %}
-    <div class="mb-4 rounded-xl border border-orange-300 bg-orange-500 px-4 py-3 text-sm font-medium text-white flex items-center justify-between gap-4 shadow-lg shadow-orange-950/40">
+    <div class="mb-4 rounded-xl border border-brand/40 bg-brand/10 px-4 py-3 text-sm font-medium text-white flex items-center justify-between gap-4 shadow-lg shadow-brand/10">
       <span>Warning: No vector chunks are indexed for this bot yet. Upload documents and click <strong>Run</strong> in the Dashboard first.</span>
-      <a href="/dashboard" class="px-3 py-1.5 rounded-lg bg-white text-black text-xs font-bold shrink-0 hover:bg-zinc-100 transition">Go Upload</a>
+      <a href="/dashboard" class="px-3 py-1.5 rounded-lg bg-brand text-white text-xs font-bold shrink-0 hover:bg-brand-hover transition">Go Upload</a>
     </div>
   {% endif %}
 
@@ -52,7 +52,7 @@
       {% for msg in chat_history %}
         {% if msg.role == 'user' %}
           <div class="flex justify-end">
-            <div class="max-w-[80%] rounded-2xl rounded-tr-sm bg-white px-4 py-2.5 text-sm text-black font-medium shadow whitespace-pre-wrap">{{ msg.content }}</div>
+            <div class="max-w-[80%] rounded-2xl rounded-tr-sm bg-brand px-4 py-2.5 text-sm text-white font-medium shadow whitespace-pre-wrap">{{ msg.content }}</div>
           </div>
         {% else %}
           <div class="flex justify-start">
@@ -66,9 +66,9 @@
   <form id="chat-form" class="mt-4 flex items-center gap-3">
     <input id="user-input" type="text" required autocomplete="off"
       placeholder="Ask your custom SalesBot a question about your uploaded documents..."
-      class="flex-1 rounded-xl bg-zinc-950 border border-zinc-800 px-4 py-3.5 text-sm text-white placeholder-zinc-600 focus:border-white focus:outline-none transition" />
+      class="flex-1 rounded-xl bg-zinc-950 border border-zinc-800 px-4 py-3.5 text-sm text-white placeholder-zinc-600 focus:border-brand focus:outline-none transition" />
     <button id="send-btn" type="submit"
-      class="px-5 py-3.5 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black transition disabled:opacity-50">
+      class="px-5 py-3.5 rounded-xl bg-brand hover:bg-brand-hover text-sm font-semibold text-white transition disabled:opacity-50">
       Send
     </button>
   </form>
@@ -96,7 +96,7 @@
 
     const bubble = document.createElement('div');
     bubble.className = role === 'user'
-      ? 'max-w-[80%] rounded-2xl rounded-tr-sm bg-white px-4 py-2.5 text-sm text-black font-medium shadow whitespace-pre-wrap'
+      ? 'max-w-[80%] rounded-2xl rounded-tr-sm bg-brand px-4 py-2.5 text-sm text-white font-medium shadow whitespace-pre-wrap'
       : 'max-w-[85%] rounded-2xl rounded-tl-sm bg-zinc-900 border border-zinc-800 px-4 py-3 text-sm text-zinc-100 whitespace-pre-wrap leading-relaxed';
     bubble.textContent = text;
     wrapper.appendChild(bubble);

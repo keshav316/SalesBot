@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Admin sign-in — {{ app_name }}{% endblock %}
+
+{% block head %}
+<meta name="robots" content="noindex, nofollow" />
+{% endblock %}
+
+{% block body %}
+<div class="min-h-screen flex flex-col justify-center items-center px-4 py-12 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-brand/20 via-black to-black">
+  <div class="flex items-center gap-2.5 mb-8 animate-fade-up">
+    <div class="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center shadow-lg shadow-brand/30">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+      </svg>
+    </div>
+    <span class="text-xl font-bold tracking-tight text-white">{{ app_name }}</span>
+  </div>
+
+  <div class="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950/95 p-8 shadow-2xl animate-fade-up">
+    <p class="font-mono text-[11px] uppercase tracking-widest text-brand-glow">Admin console</p>
+    <h1 class="mt-1 text-2xl font-bold text-white tracking-tight">Administrator sign-in</h1>
+    <p class="mt-1 text-sm text-zinc-400">Authorised staff only. Sign-ins are recorded.</p>
+
+    <div id="error-box" role="alert" class="{% if configured %}hidden {% endif %}mt-4 rounded-xl bg-red-600 border border-red-400 px-4 py-3 text-xs font-semibold text-white">{% if not configured %}Admin sign-in is not configured on this server.{% endif %}</div>
+
+    <form id="form" class="mt-6 space-y-4" {% if not configured %}hidden{% endif %}>
+      <div>
+        <label for="admin-id" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Admin ID</label>
+        <input id="admin-id" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120"
+          class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 text-sm text-white placeholder-zinc-600 focus:border-brand focus:outline-none transition" />
+      </div>
+      <div>
+        <label for="admin-password" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Password</label>
+        <div class="relative">
+          <input id="admin-password" type="password" required autocomplete="current-password" maxlength="256"
+            class="w-full rounded-xl bg-black border border-zinc-800 px-4 py-2.5 pr-16 text-sm text-white placeholder-zinc-600 focus:border-brand focus:outline-none transition" />
+          <button type="button" id="toggle" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-white">Show</button>
+        </div>
+      </div>
+      <button id="submit-btn" type="submit"
+        class="w-full py-3 rounded-xl bg-brand hover:bg-brand-hover text-sm font-semibold text-white transition disabled:opacity-50">
+        Sign in
+      </button>
+    </form>
+
+    <p class="mt-6 text-center text-sm text-zinc-500">
+      <a href="/" class="text-brand-glow hover:underline font-semibold">Back to the website</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('form');
+  const btn = document.getElementById('submit-btn');
+  const errBox = document.getElementById('error-box');
+  const pwd = document.getElementById('admin-password');
+
+  document.getElementById('toggle').addEventListener('click', (e) => {
+    const hidden = pwd.type === 'password';
+    pwd.type = hidden ? 'text' : 'password';
+    e.target.textContent = hidden ? 'Hide' : 'Show';
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: document.getElementById('admin-id').value, password: pwd.value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) { window.location.href = data.redirect || '/admin'; return; }
+      errBox.textContent = res.status === 429
+        ? 'Too many attempts. Please wait a minute and try again.'
+        : (typeof data.detail === 'string' ? data.detail : 'Could not sign in.');
+    } catch {
+      errBox.textContent = 'Network error. Please try again.';
+    }
+    errBox.classList.remove('hidden');
+    pwd.value = '';
+    btn.disabled = false;
+    btn.textContent = 'Sign in';
+  });
+</script>
+{% endblock %}

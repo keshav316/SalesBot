@@ -23,5 +23,11 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      - key: ADMIN_ID
+        sync: false           # admin console sign-in ID
+      - key: ADMIN_PASSWORD
+        sync: false           # admin console password (or set ADMIN_PASSWORD_HASH instead)
+      - key: ADMIN_EMAILS
+        sync: false           # optional: registered users who also get admin access
       - key: BREVO_FROM_EMAIL
         sync: false           # a sender verified in Brevo

@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
@@ -9,7 +9,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import BASE_DIR, get_settings
 from app.database import init_db
-from app.routers import auth_api, bots_api, pages, public_api
+from app.routers import admin_api, auth_api, bots_api, pages, public_api
 
 
 logger = logging.getLogger("salesforge")
@@ -46,12 +46,25 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
+@app.middleware("http")
+async def admin_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/admin", "/api/admin")):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
 app.include_router(pages.router)
 app.include_router(auth_api.router)
 app.include_router(bots_api.router)
 app.include_router(public_api.router)
+app.include_router(admin_api.auth_router)
+app.include_router(admin_api.router)
 
 
 @app.get("/health")

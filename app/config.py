@@ -3,6 +3,7 @@ from pathlib import Path
 import secrets
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +37,14 @@ class Settings(BaseSettings):
     HF_TOKEN: str | None = None
     GEMINI_API_KEY: str | None = None
     HUGGING_FACE: str | None = None
+    # Admin console sign-in (separate from normal user accounts). The short names "id" and
+    # "password" are also accepted so an existing .env keeps working.
+    ADMIN_ID: str | None = Field(default=None, validation_alias=AliasChoices("ADMIN_ID", "id"))
+    ADMIN_PASSWORD: str | None = Field(default=None, validation_alias=AliasChoices("ADMIN_PASSWORD", "password"))
+    ADMIN_PASSWORD_HASH: str | None = None  # optional Argon2 hash; preferred over a plain password
+    ADMIN_SESSION_MINUTES: int = 60 * 8
+    # Comma-separated emails that always have admin access (the first admin is set up this way)
+    ADMIN_EMAILS: str = ""
     SECRET_KEY: str = secrets.token_hex(32)
     TOKEN_HASH_PEPPER: str = "salesforge-default-pepper-change-in-prod"
     JWT_ALGORITHM: str = "HS256"
@@ -46,6 +55,10 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     GROQ_FALLBACK_MODELS: tuple[str, ...] = ("qwen/qwen3.8-27b", "openai/gpt-oss-120b")
     MAX_UPLOAD_MB: int = 20
+
+    @property
+    def admin_emails(self) -> set[str]:
+        return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
 
     @property
     def hf_token(self) -> str | None:

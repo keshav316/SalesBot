@@ -1,6 +1,7 @@
 import asyncio
 import math
 from pathlib import Path
+import tempfile
 import time
 import uuid
 
@@ -11,7 +12,7 @@ from sqlalchemy import delete, func, select
 
 from app.config import get_settings
 from app.database import AsyncSessionLocal
-from app.models import Bot, Document, DocumentChunk
+from app.models import Bot, Document, DocumentChunk, DocumentFile
 
 
 settings = get_settings()
@@ -158,6 +159,26 @@ def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 200) -> list[st
     return chunks
 
 
+async def _load_sections(db, doc: Document) -> list[dict]:
+    """Read the stored file (Neon first, then the legacy local path) and extract its text."""
+    content = await db.scalar(
+        select(DocumentFile.content).where(DocumentFile.document_id == doc.id)
+    )
+    if content is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # Keep the original name so answers cite the right source.
+            file_path = Path(tmp) / Path(doc.filename).name
+            file_path.write_bytes(content)
+            return await asyncio.to_thread(extract_text_from_file, file_path)
+
+    file_path = Path(doc.storage_path)
+    if not file_path.is_file():
+        raise FileNotFoundError(
+            f"The stored copy of '{doc.filename}' is gone. Please delete it and upload it again."
+        )
+    return await asyncio.to_thread(extract_text_from_file, file_path)
+
+
 async def run_bot_ingestion(bot_id: uuid.UUID) -> None:
     """Background task: process all pending/unindexed documents for a bot into Neon pgvector."""
     async with AsyncSessionLocal() as db:
@@ -188,16 +209,12 @@ async def run_bot_ingestion(bot_id: uuid.UUID) -> None:
                 await db.commit()
 
                 try:
-                    file_path = Path(doc.storage_path)
-                    if not file_path.exists():
-                        raise FileNotFoundError(f"Uploaded file not found: {doc.filename}")
-
                     # Remove any stale chunks for this document before re-indexing
                     await db.execute(
                         delete(DocumentChunk).where(DocumentChunk.document_id == doc.id)
                     )
 
-                    sections = await asyncio.to_thread(extract_text_from_file, file_path)
+                    sections = await _load_sections(db, doc)
                     if not sections:
                         raise ValueError(
                             f"No extractable text found in '{doc.filename}'. "

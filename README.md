@@ -98,3 +98,20 @@ http://127.0.0.1:8000
 - **Real-Time Streaming**: The bot streams answers directly to the user interface character-by-character.
 - **Dynamic Loader**: When you ask a query, the loader displays and blurs the screen. The screen automatically unblurs and the loader disappears as soon as the first character/chunk is generated.
 - **Stdout Flushing**: The backend logs are flushed in real-time with `flush=True` in the terminal output.
+
+## Admin console
+
+Sign in at `/admin/login` with the admin ID and password you set in the environment:
+
+```
+ADMIN_ID=your-admin-id
+ADMIN_PASSWORD=a-long-unique-password
+```
+
+For better security, store a hash instead of the password: set `ADMIN_PASSWORD_HASH` to an Argon2 hash (generate one with `python -c "from app.security import hash_password; print(hash_password('your-password'))"`) and remove `ADMIN_PASSWORD`. Sessions last 8 hours (`ADMIN_SESSION_MINUTES`) and end if the credentials change. Sign-in attempts are rate-limited and recorded in the audit log.
+
+Optionally, `ADMIN_EMAILS=a@example.com,b@example.com` also gives those registered users access, and admins can promote other verified users from **Users → Manage → Make admin**.
+
+The console shows platform statistics, and lets admins search, suspend, reactivate, promote, delete and email password-reset links to users, view bots, revoke API keys, and read an audit log of every admin action. Chat content is never shown, only counts.
+
+Safety rules: admins can't suspend, demote or delete themselves, an admin must be demoted before being suspended or deleted, accounts listed in `ADMIN_EMAILS` can only be removed from that variable, and at least one admin always remains. Suspended users are signed out immediately and their API keys stop working.

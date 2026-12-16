@@ -1,0 +1,360 @@
+{% extends "base.html" %}
+{% block title %}Admin — {{ app_name }}{% endblock %}
+
+{% block head %}
+<meta name="robots" content="noindex, nofollow" />
+{% endblock %}
+
+{% block body %}
+<div class="min-h-screen flex flex-col lg:flex-row">
+  <!-- Sidebar -->
+  <aside class="lg:w-64 lg:shrink-0 lg:min-h-screen border-b lg:border-b-0 lg:border-r border-zinc-800 bg-zinc-950 lg:sticky lg:top-0 lg:h-screen flex flex-col">
+    <div class="px-5 h-16 flex items-center gap-2.5 border-b border-zinc-800">
+      <div class="w-8 h-8 rounded-lg bg-brand text-white flex items-center justify-center shadow-glow">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      </div>
+      <div class="leading-tight">
+        <p class="text-sm font-bold text-white">{{ app_name }}</p>
+        <p class="text-[10px] font-mono uppercase tracking-widest text-brand-glow">Admin console</p>
+      </div>
+    </div>
+
+    <nav id="nav" class="flex lg:flex-col gap-1 p-3 overflow-x-auto text-sm" aria-label="Admin sections">
+      <button data-route="overview" class="nav-item">Overview</button>
+      <button data-route="users" class="nav-item">Users</button>
+      <button data-route="bots" class="nav-item">Bots</button>
+      <button data-route="keys" class="nav-item">API keys</button>
+      <button data-route="audit" class="nav-item">Audit log</button>
+    </nav>
+
+    <div class="hidden lg:block mt-auto p-4 border-t border-zinc-800 space-y-3 text-xs">
+      <div>
+        <p class="text-zinc-500">Signed in as</p>
+        <p class="text-zinc-200 font-medium break-all">{{ admin_email }}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="/dashboard" class="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:border-brand transition">Dashboard</a>
+        <form action="/api/admin/logout" method="POST"><button type="submit" class="px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition">Sign out</button></form>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Content -->
+  <main class="flex-1 min-w-0">
+    <header class="h-16 border-b border-zinc-800 px-4 sm:px-8 flex items-center justify-between glass-mono sticky top-0 z-30">
+      <div>
+        <h1 id="page-title" class="text-lg font-bold text-white tracking-tight">Overview</h1>
+      </div>
+      <div class="flex items-center gap-3 lg:hidden text-xs">
+        <a href="/dashboard" class="text-zinc-300 hover:text-white">Dashboard</a>
+        <form action="/api/admin/logout" method="POST"><button type="submit" class="text-zinc-400 hover:text-white">Sign out</button></form>
+      </div>
+    </header>
+    <div id="view" class="px-4 sm:px-8 py-8 space-y-6" aria-live="polite"></div>
+  </main>
+</div>
+
+<!-- Modal -->
+<div id="modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4 bg-black/80 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
+    <div class="flex items-center justify-between px-6 py-4 border-b border-zinc-800">
+      <h2 id="modal-title" class="text-base font-bold text-white"></h2>
+      <button data-action="close-modal" class="w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900" aria-label="Close">✕</button>
+    </div>
+    <div id="modal-body" class="p-6"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<style>
+  .nav-item { text-align: left; white-space: nowrap; padding: .55rem .8rem; border-radius: .6rem; color: #8190ae; font-weight: 500; transition: .15s; }
+  .nav-item:hover { color: #fff; background: #0e1524; }
+  .nav-item[aria-current="page"] { color: #fff; background: rgba(43,107,255,.16); box-shadow: inset 2px 0 0 #2b6bff; }
+  .badge { display: inline-flex; align-items: center; padding: .1rem .55rem; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid; white-space: nowrap; }
+  .b-blue { background: #2b6bff; border-color: #2b6bff; color: #fff; }
+  .b-outline { background: rgba(43,107,255,.1); border-color: rgba(43,107,255,.4); color: #6ea0ff; }
+  .b-grey { background: #1b2438; border-color: #2b3650; color: #a9b5d0; }
+  .b-red { background: #dc2626; border-color: #f87171; color: #fff; }
+  .btn { padding: .45rem .85rem; border-radius: .6rem; font-size: 12px; font-weight: 600; border: 1px solid #2b3650; color: #cdd6ea; transition: .15s; background: #0a0f1a; }
+  .btn:hover { border-color: #2b6bff; color: #fff; }
+  .btn-primary { background: #2b6bff; border-color: #2b6bff; color: #fff; }
+  .btn-primary:hover { background: #4a82ff; }
+  .btn-danger { border-color: #7f1d1d; color: #fca5a5; }
+  .btn-danger:hover { background: #dc2626; border-color: #dc2626; color: #fff; }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .field { background: #05070d; border: 1px solid #1b2438; border-radius: .6rem; padding: .5rem .8rem; font-size: 13px; color: #fff; }
+  .field:focus { outline: none; border-color: #2b6bff; }
+  .tbl th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #5f6e8e; font-weight: 600; padding: .7rem 1rem; white-space: nowrap; }
+  .tbl td { padding: .75rem 1rem; font-size: 13px; color: #cdd6ea; border-top: 1px solid #111827; vertical-align: middle; }
+  .tbl tbody tr:hover { background: rgba(43,107,255,.05); }
+</style>
+<script>
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const view = $('#view');
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => Number(n || 0).toLocaleString();
+  const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+  function ago(iso) {
+    if (!iso) return 'Never';
+    const s = Math.max(1, (Date.now() - new Date(iso)) / 1000);
+    for (const [n, label] of [[86400, 'd'], [3600, 'h'], [60, 'm']]) if (s >= n) return Math.floor(s / n) + label + ' ago';
+    return 'just now';
+  }
+  function bytes(n) {
+    n = Number(n || 0);
+    if (n < 1024) return n + ' B';
+    const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return n.toFixed(n >= 100 ? 0 : 1) + ' ' + u[i];
+  }
+
+  async function api(path, { method = 'GET', body } = {}) {
+    const res = await fetch('/api/admin' + path, {
+      method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401) { window.location.href = '/admin/login'; throw new Error('Signed out'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const d = data.detail;
+      throw new Error(typeof d === 'string' ? d : (Array.isArray(d) && d[0]?.msg) || 'Request failed (' + res.status + ')');
+    }
+    return data;
+  }
+
+  // ------------------------------------------------------------------ small UI helpers
+  const badge = (text, cls) => `<span class="badge ${cls}">${esc(text)}</span>`;
+  const statusBadge = (s) => badge(s, { ready: 'b-blue', indexed: 'b-blue', indexing: 'b-outline', uploaded: 'b-grey', idle: 'b-grey', failed: 'b-red' }[s] || 'b-grey');
+  const userBadges = (u) =>
+    [u.is_admin ? badge(u.admin_source === 'env' ? 'Admin · env' : 'Admin', 'b-blue') : '',
+     u.is_active ? badge('Active', 'b-outline') : badge('Suspended', 'b-red'),
+     u.is_verified ? '' : badge('Unverified', 'b-grey')].join(' ');
+
+  const skeleton = () => '<div class="space-y-3">' + Array.from({ length: 5 }, () => '<div class="h-12 rounded-xl skeleton"></div>').join('') + '</div>';
+  const errorBox = (msg, retry) => `<div class="rounded-xl border border-red-400 bg-red-600/90 px-4 py-3 text-sm text-white flex items-center justify-between gap-4"><span>${esc(msg)}</span><button class="btn" data-action="retry">Retry</button></div>`;
+  const empty = (msg) => `<div class="rounded-xl border border-dashed border-zinc-800 px-6 py-12 text-center text-sm text-zinc-500">${esc(msg)}</div>`;
+
+  function table(headers, rows) {
+    if (!rows.length) return empty('Nothing to show.');
+    return `<div class="rounded-2xl border border-zinc-800 bg-zinc-950 overflow-x-auto"><table class="tbl w-full"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  }
+  function pager(d) {
+    const pages = Math.max(1, Math.ceil(d.total / d.page_size));
+    const from = d.total ? (d.page - 1) * d.page_size + 1 : 0, to = Math.min(d.total, d.page * d.page_size);
+    return `<div class="flex items-center justify-between text-xs text-zinc-500"><span>${num(from)}–${num(to)} of ${num(d.total)}</span>
+      <div class="flex items-center gap-2"><button class="btn" data-action="page" data-page="${d.page - 1}" ${d.page <= 1 ? 'disabled' : ''}>Previous</button>
+      <span>Page ${d.page} of ${pages}</span><button class="btn" data-action="page" data-page="${d.page + 1}" ${d.page >= pages ? 'disabled' : ''}>Next</button></div></div>`;
+  }
+  const toolbar = (state, filters) => `<div class="flex flex-wrap items-center gap-3">
+      <input id="q" class="field w-full sm:w-72" type="search" placeholder="Search…" value="${esc(state.q)}" aria-label="Search" />
+      ${filters || ''}</div>`;
+  const select = (id, value, options) => `<select id="${id}" class="field" aria-label="${esc(id)}">${options.map(([v, l]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+
+  // ------------------------------------------------------------------ modal
+  const modal = $('#modal');
+  function openModal(title, html) {
+    $('#modal-title').textContent = title; $('#modal-body').innerHTML = html;
+    modal.classList.remove('hidden'); modal.classList.add('flex');
+    ($('#modal-body button, #modal-body input') || $('[data-action=close-modal]')).focus();
+  }
+  function closeModal() { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+  // Confirmation dialog; resolves true if confirmed
+  function confirmDialog({ title, message, confirmLabel, danger, requireText }) {
+    return new Promise((resolve) => {
+      openModal(title, `<p class="text-sm text-zinc-300">${esc(message)}</p>
+        ${requireText ? `<label class="block mt-4 text-xs text-zinc-400">Type <span class="font-mono text-white">${esc(requireText)}</span> to confirm<input id="confirm-text" class="field w-full mt-1.5" autocomplete="off" /></label>` : ''}
+        <div class="mt-6 flex justify-end gap-2"><button class="btn" id="c-cancel">Cancel</button>
+        <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="c-ok" ${requireText ? 'disabled' : ''}>${esc(confirmLabel || 'Confirm')}</button></div>`);
+      const ok = $('#c-ok'), input = $('#confirm-text');
+      if (input) input.addEventListener('input', () => { ok.disabled = input.value.trim().toLowerCase() !== requireText.toLowerCase(); });
+      $('#c-cancel').onclick = () => { closeModal(); resolve(false); };
+      ok.onclick = () => { resolve(input ? input.value.trim() : true); };
+    });
+  }
+
+  // ------------------------------------------------------------------ views
+  const state = { users: { q: '', page: 1, filter: 'all' }, bots: { q: '', page: 1 }, keys: { q: '', page: 1, state: 'all' }, audit: { q: '', page: 1 } };
+  let route = 'overview', ticket = 0, lastRender = null;
+
+  function bars(series, label) {
+    const max = Math.max(1, ...series.map((p) => p.count));
+    return `<div class="flex items-end gap-1.5 h-32" role="img" aria-label="${esc(label)} per day">${series.map((p) =>
+      `<div class="flex-1 flex flex-col justify-end h-full group" title="${esc(p.date)}: ${p.count}"><div class="w-full rounded-t bg-brand/80 group-hover:bg-brand-glow transition" style="height:${Math.max(p.count ? 6 : 2, (p.count / max) * 100)}%"></div></div>`).join('')}</div>
+      <div class="flex justify-between text-[10px] font-mono text-zinc-500 mt-1"><span>${esc(series[0].date.slice(5))}</span><span>${esc(series[series.length - 1].date.slice(5))}</span></div>`;
+  }
+  const card = (label, value, sub, alert) => `<div class="rounded-2xl border ${alert ? 'border-red-400/60' : 'border-zinc-800'} bg-zinc-950 p-5"><p class="text-xs text-zinc-500">${esc(label)}</p><p class="mt-1 text-2xl font-bold text-white">${esc(value)}</p><p class="mt-1 text-xs text-zinc-500">${esc(sub || '')}</p></div>`;
+
+  async function renderOverview(t) {
+    const s = await api('/stats'); if (t !== ticket) return;
+    const st = s.bots.by_status;
+    view.innerHTML = `
+      <div class="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        ${card('Users', num(s.users.total), `${num(s.users.new_7d)} new in 7 days · ${num(s.users.verified)} verified`)}
+        ${card('Bots', num(s.bots.total), `${num(st.ready || 0)} ready · ${num(st.indexing || 0)} indexing · ${num(st.failed || 0)} failed`, (st.failed || 0) > 0)}
+        ${card('Documents', num(s.documents.total), `${bytes(s.documents.bytes)} stored · ${num(s.documents.failed)} failed`, s.documents.failed > 0)}
+        ${card('Indexed chunks', num(s.chunks), 'vectors in Neon')}
+        ${card('API keys', num(s.api_keys.active), `${num(s.api_keys.revoked)} revoked`)}
+        ${card('Questions (24h)', num(s.questions.last_24h), `${num(s.questions.total)} all time`)}
+        ${card('Suspended users', num(s.users.suspended), 'cannot sign in or use keys', s.users.suspended > 0)}
+        ${card('Admins', num(s.users.admins), 'with access to this console')}
+      </div>
+      <div class="grid lg:grid-cols-2 gap-4">
+        <section class="rounded-2xl border border-zinc-800 bg-zinc-950 p-5"><h2 class="text-sm font-semibold text-white mb-4">New sign-ups · last 14 days</h2>${bars(s.signups_by_day, 'Sign-ups')}</section>
+        <section class="rounded-2xl border border-zinc-800 bg-zinc-950 p-5"><h2 class="text-sm font-semibold text-white mb-4">Questions asked · last 14 days</h2>${bars(s.questions_by_day, 'Questions')}</section>
+      </div>
+      <p class="text-xs text-zinc-500">Chat content is never shown here. The console only shows counts, to protect your customers' privacy.</p>`;
+  }
+
+  async function renderUsers(t) {
+    const st = state.users;
+    const d = await api(`/users?q=${encodeURIComponent(st.q)}&filter=${st.filter}&page=${st.page}`); if (t !== ticket) return;
+    view.innerHTML = toolbar(st, select('filter', st.filter, [['all', 'All users'], ['active', 'Active'], ['suspended', 'Suspended'], ['unverified', 'Unverified'], ['admin', 'Admins']])) +
+      table(['User', 'Status', 'Bots', 'Keys', 'Joined', ''], d.items.map((u) => `<tr>
+        <td><p class="font-medium text-white">${esc(u.full_name)}</p><p class="text-xs text-zinc-500">${esc(u.company_name)} · ${esc(u.email)}</p></td>
+        <td class="space-x-1">${userBadges(u)}</td><td>${u.bots}</td><td>${u.active_keys}</td><td class="whitespace-nowrap">${esc(when(u.created_at))}</td>
+        <td class="text-right"><button class="btn" data-action="user" data-id="${esc(u.id)}">Manage</button></td></tr>`)) + pager(d);
+    bindToolbar(st);
+  }
+
+  async function renderBots(t) {
+    const st = state.bots;
+    const d = await api(`/bots?q=${encodeURIComponent(st.q)}&page=${st.page}`); if (t !== ticket) return;
+    view.innerHTML = toolbar(st) + table(['Bot', 'Owner', 'Status', 'Documents', 'Chunks', 'Keys', 'Questions', 'Created'], d.items.map((b) => `<tr>
+      <td class="font-medium text-white">${esc(b.name)}${b.last_error ? `<p class="text-xs text-red-300 max-w-xs truncate" title="${esc(b.last_error)}">${esc(b.last_error)}</p>` : ''}</td>
+      <td><p>${esc(b.owner_email)}</p><p class="text-xs text-zinc-500">${esc(b.company)}</p></td><td>${statusBadge(b.status)}</td>
+      <td>${num(b.documents)}</td><td>${num(b.chunks)}</td><td>${num(b.active_keys)}</td><td>${num(b.questions)}</td><td class="whitespace-nowrap">${esc(when(b.created_at))}</td></tr>`)) + pager(d);
+    bindToolbar(st);
+  }
+
+  async function renderKeys(t) {
+    const st = state.keys;
+    const d = await api(`/keys?q=${encodeURIComponent(st.q)}&state=${st.state}&page=${st.page}`); if (t !== ticket) return;
+    view.innerHTML = toolbar(st, select('state', st.state, [['all', 'All keys'], ['active', 'Active'], ['revoked', 'Revoked']])) +
+      table(['Key', 'Bot', 'Owner', 'Last used', 'Status', ''], d.items.map((k) => `<tr>
+        <td><p class="font-medium text-white">${esc(k.name)}</p><p class="font-mono text-xs text-zinc-500">${esc(k.prefix)}</p></td>
+        <td>${esc(k.bot)}</td><td>${esc(k.owner_email)}</td><td class="whitespace-nowrap">${esc(ago(k.last_used_at))}</td>
+        <td>${k.revoked_at ? badge('Revoked', 'b-red') : badge('Active', 'b-outline')}</td>
+        <td class="text-right">${k.revoked_at ? '' : `<button class="btn btn-danger" data-action="revoke-key" data-id="${esc(k.id)}" data-name="${esc(k.name)}">Revoke</button>`}</td></tr>`)) + pager(d);
+    bindToolbar(st);
+  }
+
+  async function renderAudit(t) {
+    const st = state.audit;
+    const d = await api(`/audit?q=${encodeURIComponent(st.q)}&page=${st.page}`); if (t !== ticket) return;
+    view.innerHTML = toolbar(st) + table(['Time', 'Admin', 'Action', 'Target', 'Details', 'IP'], d.items.map((a) => `<tr>
+      <td class="whitespace-nowrap">${esc(when(a.created_at))}</td><td>${esc(a.actor_email)}</td>
+      <td><span class="font-mono text-xs text-brand-glow">${esc(a.action)}</span></td>
+      <td class="font-mono text-xs text-zinc-400">${esc(a.target_type || '')} ${esc((a.target_id || '').slice(0, 8))}</td>
+      <td class="text-xs text-zinc-400 max-w-xs truncate" title="${esc(JSON.stringify(a.detail || {}))}">${esc(a.detail ? Object.entries(a.detail).map(([k, v]) => k + ': ' + v).join(', ') : '')}</td>
+      <td class="font-mono text-xs text-zinc-500">${esc(a.ip_address || '')}</td></tr>`)) + pager(d);
+    bindToolbar(st);
+  }
+
+  function bindToolbar(st) {
+    let timer;
+    const q = $('#q');
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { st.q = q.value; st.page = 1; render(false); }, 300); });
+    for (const key of ['filter', 'state']) {
+      const sel = $('#' + key);
+      if (sel) sel.addEventListener('change', () => { st[key] = sel.value; st.page = 1; render(false); });
+    }
+    if (document.activeElement === document.body) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  }
+
+  const TITLES = { overview: 'Overview', users: 'Users', bots: 'Bots', keys: 'API keys', audit: 'Audit log' };
+  const RENDER = { overview: renderOverview, users: renderUsers, bots: renderBots, keys: renderKeys, audit: renderAudit };
+
+  async function render(showSkeleton = true) {
+    const t = ++ticket;
+    $('#page-title').textContent = TITLES[route];
+    document.title = TITLES[route] + ' — Admin';
+    document.querySelectorAll('[data-route]').forEach((b) => (b.getAttribute('data-route') === route ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+    if (showSkeleton) view.innerHTML = skeleton();
+    try { await RENDER[route](t); }
+    catch (err) { if (t === ticket) view.innerHTML = errorBox(err.message); }
+  }
+
+  function go() {
+    const r = location.hash.replace('#/', '');
+    route = TITLES[r] ? r : 'overview';
+    render();
+  }
+  window.addEventListener('hashchange', go);
+
+  // ------------------------------------------------------------------ user management
+  async function openUser(id) {
+    openModal('User', skeleton());
+    try {
+      const d = await api('/users/' + id);
+      const u = d.user;
+      const act = (action, label, cls = '') => `<button class="btn ${cls}" data-action="${action}" data-id="${esc(u.id)}">${label}</button>`;
+      $('#modal-title').textContent = u.full_name;
+      $('#modal-body').innerHTML = `
+        <div class="space-y-1"><p class="text-sm text-white">${esc(u.email)}</p><p class="text-xs text-zinc-500">${esc(u.company_name)} · joined ${esc(when(u.created_at))}</p><div class="pt-2 space-x-1">${userBadges(u)}</div></div>
+        <div class="mt-5 flex flex-wrap gap-2">
+          ${u.is_active ? act('suspend', 'Suspend account', 'btn-danger') : act('activate', 'Reactivate account', 'btn-primary')}
+          ${u.is_admin ? (u.admin_source === 'env' ? '' : act('demote', 'Remove admin')) : act('promote', 'Make admin')}
+          ${act('send-reset', 'Send password reset')}
+          ${act('delete-user', 'Delete account', 'btn-danger')}
+        </div>
+        <h3 class="mt-7 mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">Bots (${d.bots.length})</h3>
+        ${d.bots.length ? `<div class="rounded-xl border border-zinc-800 divide-y divide-zinc-900">${d.bots.map((b) => `<div class="px-4 py-3 flex items-center justify-between gap-3 text-sm"><div><p class="text-white font-medium">${esc(b.name)}</p><p class="text-xs text-zinc-500">${num(b.documents)} documents · ${num(b.chunks)} chunks</p></div>${statusBadge(b.status)}</div>`).join('')}</div>` : '<p class="text-sm text-zinc-500">No bots.</p>'}
+        <h3 class="mt-6 mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">API keys (${d.keys.length})</h3>
+        ${d.keys.length ? `<div class="rounded-xl border border-zinc-800 divide-y divide-zinc-900">${d.keys.map((k) => `<div class="px-4 py-3 flex items-center justify-between gap-3 text-sm"><div><p class="text-white font-medium">${esc(k.name)}</p><p class="font-mono text-xs text-zinc-500">${esc(k.prefix)} · used ${esc(ago(k.last_used_at))}</p></div>${k.revoked_at ? badge('Revoked', 'b-red') : badge('Active', 'b-outline')}</div>`).join('')}</div>` : '<p class="text-sm text-zinc-500">No keys.</p>'}`;
+    } catch (err) { $('#modal-body').innerHTML = errorBox(err.message); }
+  }
+
+  async function userAction(action, id) {
+    const run = async (path, method = 'POST') => {
+      const r = await api(path, { method });
+      showToast(r.message || 'Done');
+      closeModal(); render(false);
+    };
+    try {
+      if (action === 'suspend') {
+        if (await confirmDialog({ title: 'Suspend account?', message: 'The user is signed out immediately, cannot sign in, and their API keys stop working. You can reactivate them later.', confirmLabel: 'Suspend', danger: true })) await run(`/users/${id}/suspend`);
+      } else if (action === 'activate') await run(`/users/${id}/activate`);
+      else if (action === 'promote') {
+        if (await confirmDialog({ title: 'Grant admin access?', message: 'This person will be able to manage every user, bot and API key.', confirmLabel: 'Make admin' })) await run(`/users/${id}/promote`);
+      } else if (action === 'demote') {
+        if (await confirmDialog({ title: 'Remove admin access?', message: 'They will no longer be able to open this console.', confirmLabel: 'Remove admin', danger: true })) await run(`/users/${id}/demote`);
+      } else if (action === 'send-reset') {
+        if (await confirmDialog({ title: 'Send password reset link?', message: 'An email with a one-time reset link is sent to the user.', confirmLabel: 'Send link' })) await run(`/users/${id}/send-reset`);
+      } else if (action === 'delete-user') {
+        const email = $('#modal-body p').textContent;
+        const typed = await confirmDialog({ title: 'Delete account permanently?', message: 'This deletes the user and all their bots, documents, vectors, API keys and chat history. It cannot be undone.', confirmLabel: 'Delete forever', danger: true, requireText: email });
+        if (typed) await run(`/users/${id}?confirm=${encodeURIComponent(typed)}`, 'DELETE');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+      if ($('#c-ok')) { closeModal(); }
+    }
+  }
+
+  // ------------------------------------------------------------------ events
+  document.addEventListener('click', async (e) => {
+    const nav = e.target.closest('[data-route]');
+    if (nav) { location.hash = '#/' + nav.dataset.route; return; }
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const a = el.dataset.action;
+    if (a === 'close-modal') closeModal();
+    else if (a === 'retry') render();
+    else if (a === 'page') { state[route].page = Number(el.dataset.page); render(false); window.scrollTo({ top: 0 }); }
+    else if (a === 'user') openUser(el.dataset.id);
+    else if (a === 'revoke-key') {
+      if (await confirmDialog({ title: 'Revoke API key?', message: `"${el.dataset.name}" stops working immediately. This cannot be undone.`, confirmLabel: 'Revoke', danger: true })) {
+        try { await api(`/keys/${el.dataset.id}/revoke`, { method: 'POST' }); showToast('Key revoked'); closeModal(); render(false); }
+        catch (err) { showToast(err.message, 'error'); closeModal(); }
+      }
+    } else if (['suspend', 'activate', 'promote', 'demote', 'send-reset', 'delete-user'].includes(a)) userAction(a, el.dataset.id);
+  });
+
+  go();
+</script>
+{% endblock %}

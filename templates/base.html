@@ -14,8 +14,18 @@
         extend: {
           fontFamily: {
             sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
           },
+          colors: {
+            // Theme: near-black + electric blue + white
+            black: '#05070d',
+            brand: { DEFAULT: '#2b6bff', hover: '#4a82ff', deep: '#1747cc', glow: '#6ea0ff' },
+            zinc: {
+              50: '#f4f7ff', 100: '#e6ecfa', 200: '#cdd6ea', 300: '#a9b5d0', 400: '#8190ae',
+              500: '#5f6e8e', 600: '#44516d', 700: '#2b3650', 800: '#1b2438', 900: '#0e1524', 950: '#0a0f1a',
+            },
+          },
+          boxShadow: { glow: '0 0 40px -8px rgba(43,107,255,.55)' },
         },
       },
     };
@@ -23,11 +33,32 @@
   <style>
     body {
       font-family: 'Inter', system-ui, sans-serif;
-      background-color: #000000;
-      color: #f4f4f5;
+      background-color: #05070d;
+      color: #f4f7ff;
+    }
+    ::selection { background: #2b6bff; color: #ffffff; }
+    :focus-visible { outline: 2px solid #2b6bff; outline-offset: 2px; }
+    /* Developer-style blueprint grid; add the class to any section */
+    .grid-bg {
+      background-image:
+        linear-gradient(rgba(43, 107, 255, 0.07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(43, 107, 255, 0.07) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+    .text-gradient {
+      background: linear-gradient(90deg, #6ea0ff, #2b6bff 60%, #ffffff);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .cursor-blink::after {
+      content: ''; display: inline-block; width: .55em; height: 1.05em; margin-left: 4px;
+      background: #2b6bff; vertical-align: -0.15em; animation: blink 1.1s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
     }
     .glass-mono {
-      background: rgba(9, 9, 11, 0.82);
+      background: rgba(5, 7, 13, 0.82);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
     }
@@ -64,7 +95,7 @@
       100% { background-position: 200% 0; }
     }
     .skeleton {
-      background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%);
+      background: linear-gradient(90deg, #0e1524 25%, #1b2438 50%, #0e1524 75%);
       background-size: 200% 100%;
       animation: shimmer 1.3s infinite linear;
     }
@@ -74,7 +105,8 @@
       left: 0;
       height: 2px;
       width: 0%;
-      background: #ffffff;
+      background: #2b6bff;
+      box-shadow: 0 0 12px #2b6bff;
       z-index: 100;
       transition: width 0.25s ease, opacity 0.2s ease;
     }
@@ -111,11 +143,11 @@
       const container = document.getElementById('toast-container');
       if (!container) return;
       const el = document.createElement('div');
-      let colors = 'bg-white border-zinc-200 text-black';
+      let colors = 'bg-brand border-brand-hover text-white shadow-brand/30';
       if (type === 'error') {
         colors = 'bg-red-600 border-red-400 text-white shadow-red-950/60';
       } else if (type === 'warning') {
-        colors = 'bg-orange-500 border-orange-300 text-white shadow-orange-950/60';
+        colors = 'bg-zinc-800 border-zinc-600 text-white';
       }
       el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 ${colors}`;
       el.textContent = message;
@@ -164,14 +196,28 @@
       document.head.appendChild(pf);
     });
 
+    let skeletonTimer = null;
+
+    // Undo the loading state. Needed when the browser restores a page from its back/forward cache.
+    function resetNavigationUi() {
+      clearTimeout(skeletonTimer);
+      const bar = document.getElementById('top-progress');
+      if (bar) { bar.style.width = '0%'; }
+      const sk = document.getElementById('page-skeleton');
+      if (sk) sk.classList.add('hidden');
+    }
+    window.addEventListener('pageshow', resetNavigationUi);
+    window.addEventListener('pagehide', () => clearTimeout(skeletonTimer));
+
     document.addEventListener('click', (e) => {
       const link = e.target.closest('a[href^="/"]');
-      if (!link || link.target === '_blank' || e.metaKey || e.ctrlKey) return;
+      if (!link || e.defaultPrevented || link.target === '_blank' || link.hasAttribute('download')
+          || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       const href = link.getAttribute('href');
       if (!href || href.startsWith('/#') || href.startsWith('#')) return;
       const bar = document.getElementById('top-progress');
       if (bar) { bar.style.width = '70%'; }
-      setTimeout(() => {
+      skeletonTimer = setTimeout(() => {
         const sk = document.getElementById('page-skeleton');
         if (sk) sk.classList.remove('hidden');
       }, 120);

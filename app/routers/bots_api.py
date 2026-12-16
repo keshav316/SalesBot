@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import STORAGE_DIR, get_settings
+from app.config import get_settings
 from app.database import get_db
-from app.models import ApiToken, Bot, ChatMessage, Document, DocumentChunk, User
+from app.models import ApiToken, Bot, ChatMessage, Document, DocumentChunk, DocumentFile, User
 from app.security import generate_api_token, get_current_user
 from app.services.ingestion import ALLOWED_EXTENSIONS, run_bot_ingestion
 from app.services.rag import stream_bot_reply
@@ -92,8 +92,6 @@ async def upload_documents(
     db: AsyncSession = Depends(get_db),
 ):
     bot = await _get_owned_bot(bot_id, user, db)
-    bot_dir = STORAGE_DIR / str(bot.id)
-    bot_dir.mkdir(parents=True, exist_ok=True)
 
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     created_docs = []
@@ -119,19 +117,17 @@ async def upload_documents(
                 detail=f"File '{filename}' exceeds {settings.MAX_UPLOAD_MB} MB limit.",
             )
 
-        unique_name = f"{uuid.uuid4().hex}_{filename}"
-        dest_path = bot_dir / unique_name
-        dest_path.write_bytes(content)
-
         doc = Document(
+            id=uuid.uuid4(),
             bot_id=bot.id,
             filename=filename,
             file_size=len(content),
             mime_type=upload.content_type or "application/octet-stream",
-            storage_path=str(dest_path),
+            storage_path="neon",
             status="uploaded",
         )
         db.add(doc)
+        db.add(DocumentFile(document_id=doc.id, content=content))
         created_docs.append(doc)
 
     await db.commit()
@@ -155,14 +151,14 @@ async def delete_document(
     if not doc or doc.bot_id != bot_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    path = Path(doc.storage_path)
-    if path.exists():
-        path.unlink(missing_ok=True)
+    if doc.storage_path != "neon":  # files uploaded before they were kept in Neon
+        Path(doc.storage_path).unlink(missing_ok=True)
 
     # Explicitly bulk-delete vector chunks & document row from Neon to free storage immediately
     chunk_del = await db.execute(
         delete(DocumentChunk).where(DocumentChunk.document_id == doc_id)
     )
+    await db.execute(delete(DocumentFile).where(DocumentFile.document_id == doc_id))
     await db.execute(delete(Document).where(Document.id == doc_id))
 
     remaining = await db.execute(

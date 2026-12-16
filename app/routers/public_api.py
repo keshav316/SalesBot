@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import ApiToken, Bot
+from app.models import ApiToken, Bot, User
 from app.security import hash_api_token
 from app.services.rag import answer_bot_json, stream_bot_reply
 
@@ -61,6 +61,13 @@ async def _authenticate_token(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Associated bot workspace not found.",
+        )
+
+    owner = await db.get(User, bot.user_id)
+    if not owner or not owner.is_active:  # suspended accounts' keys stop working
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or revoked API token.",
         )
 
     token_row.last_used_at = datetime.now(timezone.utc)
